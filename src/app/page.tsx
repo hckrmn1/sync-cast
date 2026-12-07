@@ -35,8 +35,8 @@ export default function Home() {
   }
 
   return (
-    <main className="relative flex min-h-screen flex-col items-center justify-center px-4 py-12">
-      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+    <main className="relative flex min-h-screen flex-col items-center justify-center px-4 pt-16 pb-12">
+      <div className="mb-4 flex justify-center sm:absolute sm:top-6 sm:left-6 sm:mb-0">
         <LanguageSelector lang={lang} onChange={changeLang} />
       </div>
 
