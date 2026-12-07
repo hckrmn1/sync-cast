@@ -9,6 +9,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.Point;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.AudioAttributes;
@@ -253,8 +254,11 @@ public class ScreenCastService extends Service {
     private boolean esHorizontal() {
         WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         if (wm == null) return false;
-        int rot = wm.getDefaultDisplay().getRotation();
-        return rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270;
+        Display d = wm.getDefaultDisplay();
+        if (d == null) return false;
+        Point size = new Point();
+        d.getRealSize(size);
+        return size.x > size.y;
     }
 
     private void iniciarCapturaAudioInterno() {
