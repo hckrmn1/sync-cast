@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 import { Radio, Tv, ArrowRight, Heart, X, QrCode, ShieldCheck } from "lucide-react";
 import HostStudio from "@/components/HostStudio";
 import ViewerScreen from "@/components/ViewerScreen";
+import LanguageSelector, { useSyCastLang } from "@/components/LanguageSelector";
 
 export default function Home() {
   const [modo, setModo] = useState<"inicio" | "host" | "viewer">("inicio");
   const [codigoSala, setCodigoSala] = useState("");
   const [mostrarApoyo, setMostrarApoyo] = useState(false);
+  const { lang, changeLang, t } = useSyCastLang();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -33,22 +35,23 @@ export default function Home() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
+    <main className="relative flex min-h-screen flex-col items-center justify-center px-4 py-12">
+      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+        <LanguageSelector lang={lang} onChange={changeLang} />
+      </div>
+
       <div className="w-full max-w-3xl text-center">
         <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-1.5 text-xs font-semibold text-emerald-400">
-          WebRTC en Tiempo Real · Sin Cables
+          {t.badge}
         </span>
         <h1 className="mt-4 text-4xl font-extrabold tracking-tight sm:text-5xl">
           SyCast
         </h1>
         <p className="mx-auto mt-3 max-w-xl text-sm text-zinc-400 sm:text-base">
-          Transmite la pantalla de tu celular o PC, películas locales con su
-          audio original o diapositivas para que todos los conectados lo vean y
-          escuchen al mismo tiempo.
+          {t.subtitle}
         </p>
 
         <div className="mt-10 grid gap-6 sm:grid-cols-2">
-          {/* Crear Sala */}
           <button
             onClick={() => setModo("host")}
             className="group flex flex-col items-start rounded-3xl border border-zinc-800 bg-zinc-900 p-7 text-left transition hover:border-emerald-500"
@@ -56,25 +59,22 @@ export default function Home() {
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
               <Radio className="h-6 w-6" />
             </div>
-            <h2 className="mt-5 text-xl font-bold">Transmitir (Emisor)</h2>
+            <h2 className="mt-5 text-xl font-bold">{t.hostTitle}</h2>
             <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-              Crea una sala con código QR y comparte pantalla, video local,
-              diapositivas y micrófono en vivo.
+              {t.hostDesc}
             </p>
             <span className="mt-6 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 group-hover:translate-x-1 transition-transform">
-              Crear Sala Ahora <ArrowRight className="h-4 w-4" />
+              {t.hostCta} <ArrowRight className="h-4 w-4" />
             </span>
           </button>
 
-          {/* Unirse a Sala */}
           <div className="flex flex-col items-start rounded-3xl border border-zinc-800 bg-zinc-900 p-7 text-left">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400">
               <Tv className="h-6 w-6" />
             </div>
-            <h2 className="mt-5 text-xl font-bold">Unirse (Espectador)</h2>
+            <h2 className="mt-5 text-xl font-bold">{t.joinTitle}</h2>
             <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-              Ingresa el código de la sala o escanea el QR del emisor para ver y
-              escuchar en vivo.
+              {t.joinDesc}
             </p>
             <form
               onSubmit={(e) => {
@@ -104,7 +104,7 @@ export default function Home() {
                 type="submit"
                 className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-sky-400"
               >
-                Entrar
+                {t.joinBtn}
               </button>
             </form>
           </div>
@@ -116,21 +116,20 @@ export default function Home() {
             className="inline-flex items-center gap-2 rounded-full border border-rose-500/35 bg-rose-500/10 px-5 py-2.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
           >
             <Heart className="h-4 w-4 fill-rose-400 text-rose-400" />
-            Apoyar a SyCast (Donaciones)
+            {t.donateBtn}
           </button>
           <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
             <ShieldCheck className="h-4 w-4 text-emerald-500" />
-            Conexión cifrada P2P
+            {t.encrypted}
           </span>
         </div>
 
         <p className="mt-6 text-xs text-zinc-500">
-          SyCast <strong className="text-zinc-300">v1.1</strong> · Desarrollado
-          por <strong className="text-zinc-300">hckrmn</strong>
+          SyCast <strong className="text-zinc-300">v1.1</strong> ·{" "}
+          <strong className="text-zinc-300">hckrmn</strong>
         </p>
       </div>
 
-      {/* Modal de Apoyo / Donaciones */}
       {mostrarApoyo && (
         <div
           onClick={() => setMostrarApoyo(false)}
@@ -143,7 +142,7 @@ export default function Home() {
             <button
               onClick={() => setMostrarApoyo(false)}
               className="absolute top-4 right-4 rounded-full p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white"
-              aria-label="Cerrar"
+              aria-label={t.close}
             >
               <X className="h-4 w-4" />
             </button>
@@ -152,22 +151,19 @@ export default function Home() {
               <Heart className="h-6 w-6 fill-rose-400" />
             </div>
             <h3 className="mt-3 text-xl font-bold text-white">
-              Apoya el desarrollo de SyCast
+              {t.donateTitle}
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-              Tu aporte ayuda a mantener SyCast gratuito, sin publicidad y a
-              seguir creando nuevas herramientas multiplataforma.
+              {t.donateDesc}
             </p>
 
             <div className="mt-5 rounded-2xl border border-zinc-800 bg-zinc-950 p-4">
               <div className="flex items-center justify-center gap-2 text-xs font-semibold text-emerald-400">
                 <QrCode className="h-4 w-4" />
-                Bolivia · QR Simple Interbancario (Bs)
+                Ko-fi / PayPal / QR Simple (Bolivia)
               </div>
               <p className="mt-2 text-[11px] text-zinc-400">
-                Coloca tu imagen de QR en{" "}
-                <code className="text-zinc-200">public/qr-donacion.png</code> o
-                comparte tu enlace de PayPal / Ko-fi aquí.
+                <code>public/qr-donacion.png</code>
               </p>
             </div>
 
@@ -175,7 +171,7 @@ export default function Home() {
               onClick={() => setMostrarApoyo(false)}
               className="mt-5 w-full rounded-full bg-zinc-800 py-2.5 text-xs font-semibold text-white hover:bg-zinc-700"
             >
-              Cerrar
+              {t.close}
             </button>
           </div>
         </div>

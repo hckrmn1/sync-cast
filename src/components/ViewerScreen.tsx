@@ -14,6 +14,7 @@ import {
   ZoomOut,
   RotateCcw,
 } from "lucide-react";
+import LanguageSelector, { useSyCastLang } from "@/components/LanguageSelector";
 
 export default function ViewerScreen({
   salaId,
@@ -22,6 +23,7 @@ export default function ViewerScreen({
   salaId: string;
   onVolver: () => void;
 }) {
+  const { lang, changeLang, t } = useSyCastLang();
   const [estado, setEstado] = useState(`Conectando a la sala ${salaId}...`);
   const [silenciado, setSilenciado] = useState(false);
   const [necesitaToque, setNecesitaToque] = useState(false);
@@ -306,16 +308,17 @@ export default function ViewerScreen({
             onClick={onVolver}
             className="text-xs font-medium text-zinc-400 hover:text-white"
           >
-            ← Salir de la sala
+            {t.leaveRoom}
           </button>
           <h2 className="mt-1 flex items-center gap-2 text-lg font-bold">
             <Wifi className="h-4 w-4 text-emerald-400" />
-            Sala {salaId}
+            {t.room} {salaId}
           </h2>
           <p className="text-xs text-zinc-400">{estado}</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <LanguageSelector lang={lang} onChange={changeLang} />
           <button
             onClick={() => setSilenciado(!silenciado)}
             className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold hover:bg-zinc-800"
@@ -323,12 +326,12 @@ export default function ViewerScreen({
             {silenciado ? (
               <>
                 <VolumeX className="h-4 w-4 text-rose-400" />
-                <span className="hidden sm:inline">Silenciado</span>
+                <span className="hidden sm:inline">{t.muted}</span>
               </>
             ) : (
               <>
                 <Volume2 className="h-4 w-4 text-emerald-400" />
-                <span className="hidden sm:inline">Sonido ON</span>
+                <span className="hidden sm:inline">{t.soundOn}</span>
               </>
             )}
           </button>
@@ -338,7 +341,7 @@ export default function ViewerScreen({
             className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
           >
             <Maximize2 className="h-4 w-4" />
-            <span>Pantalla completa</span>
+            <span>{t.fullscreen}</span>
           </button>
         </div>
       </div>
@@ -430,7 +433,7 @@ export default function ViewerScreen({
                 }`}
             >
               <RotateCw className="h-4 w-4" />
-              <span>Girar</span>
+              <span>{t.rotate}</span>
             </button>
 
             <button
@@ -441,7 +444,7 @@ export default function ViewerScreen({
                 }`}
             >
               <Expand className="h-4 w-4" />
-              <span>{estirar ? "Original" : "Estirar"}</span>
+              <span>{estirar ? t.original : t.stretch}</span>
             </button>
 
             <button
@@ -483,7 +486,7 @@ export default function ViewerScreen({
               title="Ocultar barra de controles"
             >
               <EyeOff className="h-3.5 w-3.5" />
-              <span>Ocultar</span>
+              <span>{t.hide}</span>
             </button>
 
             <button
@@ -491,7 +494,7 @@ export default function ViewerScreen({
               className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
             >
               <Minimize2 className="h-4 w-4" />
-              <span>Salir</span>
+              <span>{t.exit}</span>
             </button>
           </div>
         )}
@@ -501,8 +504,7 @@ export default function ViewerScreen({
             <Wifi className="h-9 w-9 animate-pulse text-emerald-400" />
             <p className="mt-3 text-sm font-semibold text-white">{estado}</p>
             <p className="mt-1 max-w-xs text-xs text-zinc-400">
-              Cuando el emisor elija qué transmitir (pantalla, película o
-              diapositivas), aparecerá aquí automáticamente.
+              {t.waitingDesc}
             </p>
           </div>
         )}
@@ -517,7 +519,7 @@ export default function ViewerScreen({
               }}
               className="rounded-full bg-emerald-500 px-6 py-3 text-sm font-bold text-zinc-950 shadow-lg hover:bg-emerald-400"
             >
-              ▶ Tocar para activar video y sonido
+              {t.tapToPlay}
             </button>
           </div>
         )}
@@ -526,52 +528,31 @@ export default function ViewerScreen({
       {/* Guía rápida de controles para espectadores (Android y PC) */}
       <div className="mt-4 rounded-2xl border border-emerald-500/25 bg-zinc-900/80 p-4 text-xs text-zinc-300">
         <p className="mb-3 rounded-xl bg-emerald-500/15 px-3 py-2 text-center font-semibold text-emerald-300">
-          💡 Recomendación: Presiona siempre el botón verde{" "}
-          <strong className="text-white">Pantalla completa</strong> para usar
-          todas las funciones de zoom, giro y encuadre.
+          {t.tipFullscreen}
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <p className="font-semibold text-emerald-400">
-              En Pantalla Completa — Celular (Android / iPhone)
+              {t.guideMobileTitle}
             </p>
             <ul className="mt-1.5 space-y-1 text-zinc-400">
-              <li>
-                • <strong>2 dedos (pellizco + arrastrar):</strong> haz zoom y
-                mueve la imagen al mismo tiempo.
-              </li>
-              <li>
-                • <strong>1 dedo (arrastrar):</strong> mueve el video libremente.
-              </li>
-              <li>
-                • <strong>1 toque o botón Ocultar:</strong> muestra/oculta{" "}
-                <em>Girar 90°</em>, <em>Estirar</em>, <em>Zoom</em> y{" "}
-                <em>Audio</em>.
-              </li>
+              <li>• {t.guideMobile1}</li>
+              <li>• {t.guideMobile2}</li>
+              <li>• {t.guideMobile3}</li>
             </ul>
           </div>
           <div>
-            <p className="font-semibold text-sky-400">
-              En Pantalla Completa — PC / Laptop
-            </p>
+            <p className="font-semibold text-sky-400">{t.guidePcTitle}</p>
             <ul className="mt-1.5 space-y-1 text-zinc-400">
-              <li>
-                • <strong>Rueda del mouse:</strong> acerca o aleja el zoom
-                (hasta 4x).
-              </li>
-              <li>
-                • <strong>Clic + arrastrar:</strong> mueve el encuadre a tu
-                gusto.
-              </li>
-              <li>
-                • <strong>1 clic o botón Ocultar:</strong> muestra/oculta los
-                controles flotantes.
-              </li>
+              <li>• {t.guidePc1}</li>
+              <li>• {t.guidePc2}</li>
+              <li>• {t.guidePc3}</li>
             </ul>
           </div>
         </div>
         <p className="mt-3 border-t border-zinc-800 pt-2 text-right text-[11px] text-zinc-500">
-          Créditos: <strong className="text-zinc-300">hckrmn</strong>
+          SyCast <strong className="text-zinc-300">v1.1</strong> ·{" "}
+          <strong className="text-zinc-300">hckrmn</strong>
         </p>
       </div>
     </div>
