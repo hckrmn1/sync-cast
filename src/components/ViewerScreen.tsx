@@ -82,7 +82,11 @@ export default function ViewerScreen({
         });
         conn.on("data", (data: unknown) => {
           const msg = data as { type?: string; parentId?: string };
-          if (msg?.type === "relay" && msg.parentId) {
+          if (
+            msg?.type === "relay" &&
+            typeof msg.parentId === "string" &&
+            /^[a-zA-Z0-9_-]{4,64}$/.test(msg.parentId)
+          ) {
             setEstado(
               `Conectado vía nodo optimizado (${msg.parentId.slice(-4)})`
             );

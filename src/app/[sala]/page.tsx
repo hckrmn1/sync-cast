@@ -7,7 +7,10 @@ import ViewerScreen from "@/components/ViewerScreen";
 function SalaContent() {
   const params = useParams<{ sala: string }>();
   const router = useRouter();
-  const codigo = (params?.sala || "").toUpperCase();
+  const codigo = (params?.sala || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, "")
+    .slice(0, 16);
 
   return <ViewerScreen salaId={codigo} onVolver={() => router.push("/")} />;
 }
