@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Maximize2, Volume2, VolumeX, Wifi } from "lucide-react";
+import { Maximize2, RotateCw, Volume2, VolumeX, Wifi } from "lucide-react";
 
 export default function ViewerScreen({
   salaId,
@@ -14,7 +14,9 @@ export default function ViewerScreen({
   const [silenciado, setSilenciado] = useState(false);
   const [necesitaToque, setNecesitaToque] = useState(false);
   const [enVivo, setEnVivo] = useState(false);
+  const [rotado, setRotado] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -57,8 +59,28 @@ export default function ViewerScreen({
     };
   }, [salaId]);
 
-  const toggleFullscreen = () => {
-    videoRef.current?.requestFullscreen?.();
+  const toggleFullscreen = async () => {
+    const el = containerRef.current;
+    const vid = videoRef.current as
+      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+      | null;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return;
+      }
+      if (el?.requestFullscreen) {
+        await el.requestFullscreen();
+        const orient = screen.orientation as ScreenOrientation & {
+          lock?: (o: string) => Promise<void>;
+        };
+        orient?.lock?.("landscape").catch(() => {});
+      } else if (vid?.webkitEnterFullscreen) {
+        vid.webkitEnterFullscreen();
+      }
+    } catch {
+      vid?.webkitEnterFullscreen?.();
+    }
   };
 
   return (
@@ -81,33 +103,59 @@ export default function ViewerScreen({
         <div className="flex items-center gap-2">
           <button
             onClick={() => setSilenciado(!silenciado)}
-            className="rounded-full border border-zinc-700 bg-zinc-900 p-2.5 hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold hover:bg-zinc-800"
             title={silenciado ? "Activar sonido" : "Silenciar"}
           >
             {silenciado ? (
-              <VolumeX className="h-4 w-4 text-rose-400" />
+              <>
+                <VolumeX className="h-4 w-4 text-rose-400" />
+                <span className="hidden sm:inline">Silenciado</span>
+              </>
             ) : (
-              <Volume2 className="h-4 w-4 text-emerald-400" />
+              <>
+                <Volume2 className="h-4 w-4 text-emerald-400" />
+                <span className="hidden sm:inline">Sonido ON</span>
+              </>
             )}
           </button>
           <button
+            onClick={() => setRotado(!rotado)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition ${
+              rotado
+                ? "border-emerald-500 bg-emerald-500/20 text-emerald-300"
+                : "border-zinc-700 bg-zinc-900 hover:bg-zinc-800"
+            }`}
+            title="Girar pantalla 90° en celular"
+          >
+            <RotateCw className="h-4 w-4" />
+            <span>Girar</span>
+          </button>
+          <button
             onClick={toggleFullscreen}
-            className="rounded-full border border-zinc-700 bg-zinc-900 p-2.5 hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold hover:bg-zinc-800"
             title="Pantalla completa"
           >
             <Maximize2 className="h-4 w-4" />
+            <span className="hidden sm:inline">Pantalla completa</span>
           </button>
         </div>
       </div>
 
-      <div className="relative overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl">
+      <div
+        ref={containerRef}
+        className="relative flex items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl"
+      >
         <video
           ref={videoRef}
           autoPlay
           playsInline
           controls
           muted={silenciado}
-          className="w-full max-h-[82vh] object-contain"
+          className={`object-contain transition-transform duration-300 ${
+            rotado
+              ? "h-[85vw] w-[80vh] max-w-none rotate-90"
+              : "w-full max-h-[82vh]"
+          }`}
         />
         {!enVivo && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 p-6 text-center">

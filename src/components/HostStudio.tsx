@@ -34,6 +34,7 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
   const [espectadores, setEspectadores] = useState<string[]>([]);
   const [fuente, setFuente] = useState<FuenteTipo | null>(null);
   const [micActivo, setMicActivo] = useState(false);
+  const [tieneAudioOrigen, setTieneAudioOrigen] = useState<boolean | null>(null);
   const [copiado, setCopiado] = useState(false);
 
   // Diapositivas
@@ -96,6 +97,7 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
   // Mezclar video del origen + audio del origen + micrófono opcional
   const actualizarStreamSalida = (baseStream: MediaStream) => {
     sourceStreamRef.current = baseStream;
+    setTieneAudioOrigen(baseStream.getAudioTracks().length > 0);
 
     const ctx = audioCtxRef.current || new AudioContext();
     audioCtxRef.current = ctx;
@@ -249,7 +251,22 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
           <p className="text-xs text-zinc-400">{estadoPeer}</p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {fuente && (
+            <div
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+                tieneAudioOrigen || micActivo
+                  ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                  : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+              }`}
+            >
+              {micActivo
+                ? "Audio: Micrófono ON (hablando en vivo)"
+                : tieneAudioOrigen
+                ? "Audio: Sonido del origen ACTIVO"
+                : "Sin audio: marca 'Compartir audio' en Chrome/Edge"}
+            </div>
+          )}
           <div className="flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-semibold">
             <Users className="h-4 w-4 text-emerald-400" />
             {espectadores.length} conectados
