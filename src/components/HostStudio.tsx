@@ -345,7 +345,7 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
 
         {/* Panel derecho: Vista previa en vivo */}
         <div className="lg:col-span-8">
-          <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-black">
+          <div className="relative overflow-hidden rounded-2xl border border-zinc-800 bg-black">
             <video
               ref={videoPreviewRef}
               autoPlay
@@ -353,6 +353,34 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
               playsInline
               className="aspect-video w-full object-contain"
             />
+            {!fuente && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/90 p-6 text-center">
+                <Radio className="h-10 w-10 text-emerald-400" />
+                <h3 className="mt-3 text-lg font-bold text-white">
+                  ¿Cómo empezar a transmitir?
+                </h3>
+                <ol className="mt-4 max-w-md space-y-2 text-left text-xs text-zinc-300 sm:text-sm">
+                  <li>
+                    <strong className="text-emerald-400">1.</strong> Escanea el{" "}
+                    <strong>código QR</strong> o comparte el enlace con los
+                    demás dispositivos.
+                  </li>
+                  <li>
+                    <strong className="text-emerald-400">2.</strong> Elige una
+                    opción a la izquierda:{" "}
+                    <strong>Pantalla</strong> (ideal en PC),{" "}
+                    <strong>Película/Video</strong> o{" "}
+                    <strong>Diapositivas</strong> (funciona en cualquier
+                    celular).
+                  </li>
+                  <li>
+                    <strong className="text-emerald-400">3.</strong> Si deseas
+                    hablar en vivo, presiona{" "}
+                    <strong>Activar Micrófono</strong> arriba a la derecha.
+                  </li>
+                </ol>
+              </div>
+            )}
           </div>
 
           {fuente === "slides" && slides.length > 0 && (

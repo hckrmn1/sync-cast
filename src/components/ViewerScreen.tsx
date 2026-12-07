@@ -12,6 +12,8 @@ export default function ViewerScreen({
 }) {
   const [estado, setEstado] = useState(`Conectando a la sala ${salaId}...`);
   const [silenciado, setSilenciado] = useState(false);
+  const [necesitaToque, setNecesitaToque] = useState(false);
+  const [enVivo, setEnVivo] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
@@ -31,9 +33,12 @@ export default function ViewerScreen({
         call.answer();
         call.on("stream", (remoteStream) => {
           setEstado("En vivo");
+          setEnVivo(true);
           if (videoRef.current) {
             videoRef.current.srcObject = remoteStream;
-            videoRef.current.play().catch(() => {});
+            videoRef.current.play().catch(() => {
+              setNecesitaToque(true);
+            });
           }
         });
       });
@@ -95,7 +100,7 @@ export default function ViewerScreen({
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl">
+      <div className="relative overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl">
         <video
           ref={videoRef}
           autoPlay
@@ -103,6 +108,29 @@ export default function ViewerScreen({
           muted={silenciado}
           className="aspect-video w-full object-contain"
         />
+        {!enVivo && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 p-6 text-center">
+            <Wifi className="h-9 w-9 animate-pulse text-emerald-400" />
+            <p className="mt-3 text-sm font-semibold text-white">{estado}</p>
+            <p className="mt-1 max-w-xs text-xs text-zinc-400">
+              Cuando el emisor elija qué transmitir (pantalla, película o
+              diapositivas), aparecerá aquí automáticamente.
+            </p>
+          </div>
+        )}
+        {necesitaToque && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/70 p-4">
+            <button
+              onClick={() => {
+                videoRef.current?.play();
+                setNecesitaToque(false);
+              }}
+              className="rounded-full bg-emerald-500 px-6 py-3 text-sm font-bold text-zinc-950 shadow-lg hover:bg-emerald-400"
+            >
+              ▶ Tocar para activar video y sonido
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
