@@ -33,8 +33,12 @@ jobs:
         working-directory: android
         run: gradle assembleDebug
 
+      - name: Rename APK to official name
+        working-directory: android
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/SyCast-v1.1.apk
+
       - name: Upload SyCast APK
         uses: actions/upload-artifact@v4
         with:
-          name: SyCast-Android-TVBox-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: SyCast-v1.1-Android-TVBox
+          path: android/app/build/outputs/apk/debug/SyCast-v1.1.apk
