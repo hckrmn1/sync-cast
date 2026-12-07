@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback customViewCallback;
 
     private Button btnCastNative;
+    private Button btnCompartir;
     private TextView txtSalaActiva;
     private boolean transmitiendoPantalla = false;
     private String codigoSalaNativa = "";
@@ -79,7 +80,20 @@ public class MainActivity extends Activity {
         btnCastNative.setPadding(28, 12, 28, 12);
         btnCastNative.setOnClickListener(v -> toggleScreenCast());
 
+        btnCompartir = new Button(this);
+        btnCompartir.setText("Compartir");
+        btnCompartir.setTextSize(11);
+        btnCompartir.setTextColor(Color.parseColor("#09090B"));
+        GradientDrawable bgShare = new GradientDrawable();
+        bgShare.setColor(Color.parseColor("#38BDF8"));
+        bgShare.setCornerRadius(40);
+        btnCompartir.setBackground(bgShare);
+        btnCompartir.setPadding(24, 12, 24, 12);
+        btnCompartir.setVisibility(View.GONE);
+        btnCompartir.setOnClickListener(v -> compartirEnlaceSala());
+
         topBar.addView(txtSalaActiva);
+        topBar.addView(btnCompartir);
         topBar.addView(btnCastNative);
 
         FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
@@ -170,11 +184,21 @@ public class MainActivity extends Activity {
         webView.loadUrl(APP_URL);
     }
 
+    private void compartirEnlaceSala() {
+        if (codigoSalaNativa.isEmpty()) return;
+        String url = "https://sycast.vercel.app/" + codigoSalaNativa;
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_TEXT, "Mira mi transmisión en vivo en SyCast: " + url);
+        startActivity(Intent.createChooser(share, "Compartir enlace de sala"));
+    }
+
     private void toggleScreenCast() {
         if (transmitiendoPantalla) {
             stopService(new Intent(this, ScreenCastService.class));
             transmitiendoPantalla = false;
             txtSalaActiva.setVisibility(View.GONE);
+            btnCompartir.setVisibility(View.GONE);
             btnCastNative.setText("SyCast v1.1 · Transmitir Pantalla / App");
             GradientDrawable bg = (GradientDrawable) btnCastNative.getBackground();
             bg.setColor(Color.parseColor("#10B981"));
@@ -238,9 +262,10 @@ public class MainActivity extends Activity {
             }
 
             transmitiendoPantalla = true;
-            txtSalaActiva.setText("EN VIVO · Sala: " + codigoSalaNativa);
+            txtSalaActiva.setText("Sala: " + codigoSalaNativa);
             txtSalaActiva.setVisibility(View.VISIBLE);
-            btnCastNative.setText("Detener (" + codigoSalaNativa + ")");
+            btnCompartir.setVisibility(View.VISIBLE);
+            btnCastNative.setText("Detener");
             GradientDrawable bg = (GradientDrawable) btnCastNative.getBackground();
             bg.setColor(Color.parseColor("#EF4444"));
         } else if (requestCode == FILE_CHOOSER_REQ && filePathCallback != null) {
