@@ -105,8 +105,9 @@ export default function ViewerScreen({
           ref={videoRef}
           autoPlay
           playsInline
+          controls
           muted={silenciado}
-          className="aspect-video w-full object-contain"
+          className="w-full max-h-[82vh] object-contain"
         />
         {!enVivo && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 p-6 text-center">

@@ -99,24 +99,27 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
 
     const ctx = audioCtxRef.current || new AudioContext();
     audioCtxRef.current = ctx;
-    const dest = ctx.createMediaStreamDestination();
-
-    if (baseStream.getAudioTracks().length > 0) {
-      const srcAudio = ctx.createMediaStreamSource(
-        new MediaStream(baseStream.getAudioTracks())
-      );
-      srcAudio.connect(dest);
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
     }
 
+    let audioTracks: MediaStreamTrack[] = [];
     if (micActivo && micStreamRef.current) {
+      const dest = ctx.createMediaStreamDestination();
+      if (baseStream.getAudioTracks().length > 0) {
+        const srcAudio = ctx.createMediaStreamSource(
+          new MediaStream(baseStream.getAudioTracks())
+        );
+        srcAudio.connect(dest);
+      }
       const micAudio = ctx.createMediaStreamSource(micStreamRef.current);
       micAudio.connect(dest);
+      audioTracks = dest.stream.getAudioTracks();
+    } else {
+      audioTracks = baseStream.getAudioTracks();
     }
 
-    const tracks = [
-      ...baseStream.getVideoTracks(),
-      ...dest.stream.getAudioTracks(),
-    ];
+    const tracks = [...baseStream.getVideoTracks(), ...audioTracks];
     const combinado = new MediaStream(tracks);
     streamSalidaRef.current = combinado;
 
@@ -351,7 +354,7 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
               autoPlay
               muted
               playsInline
-              className="aspect-video w-full object-contain"
+              className="w-full max-h-[75vh] object-contain"
             />
             {!fuente && (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/90 p-6 text-center">
