@@ -445,24 +445,28 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
         </div>
       </div>
 
-      {/* PANTALLA DE TRANSMISIÓN SIEMPRE ARRIBA Y FIJA AL DESLIZAR */}
-      <div className="sticky top-2 z-20 mb-5 overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl">
+      {/* PANTALLA DE TRANSMISIÓN ARRIBA (compacta, sin tapar controles en TV/apaisado) */}
+      <div className="mb-4 overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl">
         <div className="relative">
           <video
             ref={videoPreviewRef}
             autoPlay
             muted
             playsInline
-            className="w-full max-h-[38vh] sm:max-h-[48vh] object-contain"
+            className={
+              fuente && fuente !== "nativo"
+                ? "w-full max-h-[42vh] object-contain"
+                : "hidden"
+            }
           />
 
           {!fuente && (
-            <div className="flex min-h-[210px] flex-col items-center justify-center bg-zinc-950/95 p-5 text-center">
-              <Radio className="h-8 w-8 text-emerald-400" />
+            <div className="flex flex-col items-center justify-center bg-zinc-950/95 px-4 py-5 text-center">
+              <Radio className="h-7 w-7 text-emerald-400" />
               <h3 className="mt-2 text-sm font-bold text-white sm:text-base">
                 {t.howToStart}
               </h3>
-              <ol className="mt-2 max-w-md space-y-1 text-left text-[11px] text-zinc-400 sm:text-xs">
+              <ol className="mt-1.5 max-w-lg space-y-0.5 text-left text-[11px] text-zinc-400 sm:text-xs">
                 <li>{t.step1}</li>
                 <li>{t.step2}</li>
                 <li>{t.step3}</li>
