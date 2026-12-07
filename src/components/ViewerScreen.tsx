@@ -42,6 +42,13 @@ export default function ViewerScreen({
   const streamRef = useRef<MediaStream | null>(null);
   const hijosPendientesRef = useRef<string[]>([]);
   const lastTouchRef = useRef(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const nextAudioTimeRef = useRef(0);
+  const silenciadoRef = useRef(false);
+
+  useEffect(() => {
+    silenciadoRef.current = silenciado;
+  }, [silenciado]);
 
   // Refs para gestos táctiles y mouse
   const dragRef = useRef<{
@@ -109,6 +116,45 @@ export default function ViewerScreen({
 
       peer.on("call", (call) => {
         call.answer();
+
+        // Escuchar canal de audio interno del juego (desde APK Android 10+)
+        call.peerConnection?.addEventListener("datachannel", (ev) => {
+          const dc = ev.channel;
+          if (dc.label !== "sycast_audio") return;
+          dc.binaryType = "arraybuffer";
+          dc.onmessage = (msgEv) => {
+            if (silenciadoRef.current || !(msgEv.data instanceof ArrayBuffer)) {
+              return;
+            }
+            const ctx = audioCtxRef.current || new AudioContext({ sampleRate: 24000 });
+            audioCtxRef.current = ctx;
+            if (ctx.state === "suspended") {
+              ctx.resume().catch(() => {});
+            }
+
+            const int16 = new Int16Array(msgEv.data);
+            if (int16.length === 0) return;
+            const float32 = new Float32Array(int16.length);
+            for (let i = 0; i < int16.length; i++) {
+              float32[i] = int16[i] / 32768;
+            }
+
+            const buffer = ctx.createBuffer(1, float32.length, 24000);
+            buffer.copyToChannel(float32, 0);
+
+            const src = ctx.createBufferSource();
+            src.buffer = buffer;
+            src.connect(ctx.destination);
+
+            const now = ctx.currentTime;
+            if (nextAudioTimeRef.current < now || nextAudioTimeRef.current > now + 0.3) {
+              nextAudioTimeRef.current = now + 0.02;
+            }
+            src.start(nextAudioTimeRef.current);
+            nextAudioTimeRef.current += buffer.duration;
+          };
+        });
+
         call.on("stream", (remoteStream) => {
           streamRef.current = remoteStream;
           setEstado("En vivo");
@@ -522,6 +568,7 @@ export default function ViewerScreen({
               onClick={(e) => {
                 e.stopPropagation();
                 videoRef.current?.play();
+                audioCtxRef.current?.resume().catch(() => {});
                 setNecesitaToque(false);
               }}
               className="rounded-full bg-emerald-500 px-6 py-3 text-sm font-bold text-zinc-950 shadow-lg hover:bg-emerald-400"

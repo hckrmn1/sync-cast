@@ -6,13 +6,22 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioPlaybackCaptureConfiguration;
+import android.media.AudioRecord;
 import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.view.Surface;
 
 import org.json.JSONObject;
 import org.webrtc.AudioSource;
@@ -29,15 +38,14 @@ import org.webrtc.PeerConnectionFactory;
 import org.webrtc.RtpParameters;
 import org.webrtc.RtpReceiver;
 import org.webrtc.RtpSender;
-import org.webrtc.ScreenCapturerAndroid;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
 import org.webrtc.SurfaceTextureHelper;
-import org.webrtc.VideoCapturer;
 import org.webrtc.VideoSource;
 import org.webrtc.VideoTrack;
 import org.webrtc.audio.JavaAudioDeviceModule;
 
+import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -55,20 +63,28 @@ public class ScreenCastService extends Service {
     public static final String EXTRA_RESULT_DATA = "resultData";
     public static final String EXTRA_ROOM_CODE = "roomCode";
     private static final String CHANNEL_ID = "sycast_screencast_channel";
+    private static final int SAMPLE_RATE = 24000;
 
     private EglBase eglBase;
     private PeerConnectionFactory factory;
-    private VideoCapturer capturer;
+    private MediaProjection mediaProjection;
+    private VirtualDisplay virtualDisplay;
     private SurfaceTextureHelper surfaceHelper;
+    private Surface captureSurface;
     private VideoSource videoSource;
     private VideoTrack videoTrack;
     private AudioSource audioSource;
     private AudioTrack audioTrack;
 
+    private volatile boolean capturandoAudio = false;
+    private AudioRecord internalAudioRecord;
+    private Thread audioThread;
+
     private OkHttpClient httpClient;
     private WebSocket webSocket;
     private String peerId;
     private final Map<String, PeerConnection> peers = new ConcurrentHashMap<>();
+    private final Map<String, DataChannel> audioChannels = new ConcurrentHashMap<>();
     private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -101,7 +117,6 @@ public class ScreenCastService extends Service {
         peerId = "synccast-" + roomCode;
         mostrarNotificacion(roomCode);
         iniciarWebRTC(resultCode, resultData);
-        // Pequeña espera para asegurar que el Peer del WebView se haya liberado
         heartbeatHandler.postDelayed(this::conectarPeerJS, 600);
 
         return START_NOT_STICKY;
@@ -118,7 +133,7 @@ public class ScreenCastService extends Service {
                 : new Notification.Builder(this);
 
         Notification notif = b
-                .setContentTitle("SyCast transmitiendo en vivo")
+                .setContentTitle("SyCast transmitiendo juego/pantalla")
                 .setContentText("Sala: " + roomCode + " · sycast.vercel.app/" + roomCode)
                 .setSmallIcon(android.R.drawable.presence_video_online)
                 .setContentIntent(pi)
@@ -147,21 +162,108 @@ public class ScreenCastService extends Service {
                 .createPeerConnectionFactory();
         adm.release();
 
-        capturer = new ScreenCapturerAndroid(resultData, new MediaProjection.Callback() {
+        MediaProjectionManager mpm = (MediaProjectionManager)
+                getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        if (mpm == null) {
+            stopSelf();
+            return;
+        }
+
+        mediaProjection = mpm.getMediaProjection(resultCode, resultData);
+        if (mediaProjection == null) {
+            stopSelf();
+            return;
+        }
+
+        mediaProjection.registerCallback(new MediaProjection.Callback() {
             @Override
             public void onStop() {
                 stopSelf();
             }
-        });
+        }, new Handler(Looper.getMainLooper()));
+
+        int width = 720;
+        int height = 1280;
+        int dpi = getResources().getDisplayMetrics().densityDpi;
 
         surfaceHelper = SurfaceTextureHelper.create("SyCastCapture", eglBase.getEglBaseContext());
-        videoSource = factory.createVideoSource(capturer.isScreencast());
-        capturer.initialize(surfaceHelper, this, videoSource.getCapturerObserver());
-        capturer.startCapture(720, 1280, 30);
+        surfaceHelper.setTextureSize(width, height);
+        videoSource = factory.createVideoSource(true);
+        surfaceHelper.startListening(frame -> videoSource.getCapturerObserver().onFrameCaptured(frame));
+
+        captureSurface = new Surface(surfaceHelper.getSurfaceTexture());
+        virtualDisplay = mediaProjection.createVirtualDisplay(
+                "SyCastDisplay",
+                width,
+                height,
+                dpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                captureSurface,
+                null,
+                null
+        );
 
         videoTrack = factory.createVideoTrack("SYCAST_VIDEO", videoSource);
         audioSource = factory.createAudioSource(new MediaConstraints());
         audioTrack = factory.createAudioTrack("SYCAST_AUDIO", audioSource);
+
+        iniciarCapturaAudioInterno();
+    }
+
+    private void iniciarCapturaAudioInterno() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || mediaProjection == null) {
+            return;
+        }
+        try {
+            AudioPlaybackCaptureConfiguration config = new AudioPlaybackCaptureConfiguration.Builder(mediaProjection)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    .build();
+
+            AudioFormat format = new AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .build();
+
+            int minBuf = AudioRecord.getMinBufferSize(
+                    SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            );
+            int bufSize = Math.max(minBuf, 4096);
+
+            internalAudioRecord = new AudioRecord.Builder()
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(bufSize)
+                    .setAudioPlaybackCaptureConfig(config)
+                    .build();
+
+            if (internalAudioRecord.getState() != AudioRecord.STATE_INITIALIZED) {
+                return;
+            }
+
+            capturandoAudio = true;
+            internalAudioRecord.startRecording();
+
+            audioThread = new Thread(() -> {
+                byte[] buffer = new byte[960]; // 20ms @ 24kHz mono 16-bit
+                while (capturandoAudio && !Thread.currentThread().isInterrupted()) {
+                    int read = internalAudioRecord.read(buffer, 0, buffer.length);
+                    if (read > 0 && !audioChannels.isEmpty()) {
+                        for (DataChannel dc : audioChannels.values()) {
+                            if (dc.state() == DataChannel.State.OPEN) {
+                                ByteBuffer bb = ByteBuffer.allocateDirect(read);
+                                bb.put(buffer, 0, read);
+                                bb.flip();
+                                dc.send(new DataChannel.Buffer(bb, true));
+                            }
+                        }
+                    }
+                }
+            }, "SyCastInternalAudio");
+            audioThread.start();
+        } catch (Exception ignored) {
+        }
     }
 
     private void conectarPeerJS() {
@@ -292,11 +394,21 @@ public class ScreenCastService extends Service {
         if (pc == null) return;
         peers.put(viewerId, pc);
 
+        // Canal de datos para audio interno del juego (PCM 24kHz)
+        DataChannel.Init dcInit = new DataChannel.Init();
+        dcInit.ordered = false;
+        dcInit.maxRetransmits = 0;
+        DataChannel audioDc = pc.createDataChannel("sycast_audio", dcInit);
+        if (audioDc != null) {
+            audioChannels.put(viewerId, audioDc);
+        }
+
         List<String> streamIds = Collections.singletonList("sycast_stream");
         if (videoTrack != null) {
             videoSenderHolder[0] = pc.addTrack(videoTrack, streamIds);
         }
-        if (audioTrack != null) {
+        // Si no hay audio interno disponible (< Android 10), enviar micrófono
+        if (audioTrack != null && !capturandoAudio) {
             pc.addTrack(audioTrack, streamIds);
         }
 
@@ -327,17 +439,28 @@ public class ScreenCastService extends Service {
 
     @Override
     public void onDestroy() {
+        capturandoAudio = false;
+        if (audioThread != null) audioThread.interrupt();
+        try {
+            if (internalAudioRecord != null) {
+                internalAudioRecord.stop();
+                internalAudioRecord.release();
+            }
+        } catch (Exception ignored) {
+        }
         heartbeatHandler.removeCallbacksAndMessages(null);
         if (webSocket != null) webSocket.close(1000, "closed");
+        for (DataChannel dc : audioChannels.values()) {
+            dc.close();
+        }
+        audioChannels.clear();
         for (PeerConnection pc : peers.values()) {
             pc.close();
         }
         peers.clear();
-        try {
-            if (capturer != null) capturer.stopCapture();
-        } catch (Exception ignored) {
-        }
-        if (capturer != null) capturer.dispose();
+        if (virtualDisplay != null) virtualDisplay.release();
+        if (captureSurface != null) captureSurface.release();
+        if (mediaProjection != null) mediaProjection.stop();
         if (surfaceHelper != null) surfaceHelper.dispose();
         if (videoSource != null) videoSource.dispose();
         if (audioSource != null) audioSource.dispose();
