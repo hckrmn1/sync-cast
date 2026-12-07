@@ -100,7 +100,8 @@ export default function Home() {
           </div>
         </div>
         <p className="mt-10 text-xs text-zinc-500">
-          Desarrollado por <strong className="text-zinc-300">hckrmn</strong>
+          SyCast <strong className="text-zinc-300">v1.1</strong> · Desarrollado
+          por <strong className="text-zinc-300">hckrmn</strong>
         </p>
       </div>
     </main>

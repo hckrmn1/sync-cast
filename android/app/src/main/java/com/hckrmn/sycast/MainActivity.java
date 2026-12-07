@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         txtSalaActiva.setPadding(0, 0, 16, 0);
 
         btnCastNative = new Button(this);
-        btnCastNative.setText("Transmitir Pantalla / App (2do Plano)");
+        btnCastNative.setText("SyCast v1.1 · Transmitir Pantalla / App");
         btnCastNative.setTextSize(11);
         btnCastNative.setTextColor(Color.parseColor("#09090B"));
         GradientDrawable bg = new GradientDrawable();
@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
             stopService(new Intent(this, ScreenCastService.class));
             transmitiendoPantalla = false;
             txtSalaActiva.setVisibility(View.GONE);
-            btnCastNative.setText("Transmitir Pantalla / App (2do Plano)");
+            btnCastNative.setText("SyCast v1.1 · Transmitir Pantalla / App");
             GradientDrawable bg = (GradientDrawable) btnCastNative.getBackground();
             bg.setColor(Color.parseColor("#10B981"));
         } else {
