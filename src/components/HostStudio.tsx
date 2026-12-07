@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
+  Camera,
   ChevronLeft,
   ChevronRight,
   Film,
@@ -11,13 +12,14 @@ import {
   MicOff,
   MonitorUp,
   Radio,
+  RefreshCw,
   Users,
   Copy,
   Check,
 } from "lucide-react";
 import type Peer from "peerjs";
 
-type FuenteTipo = "pantalla" | "video" | "slides";
+type FuenteTipo = "pantalla" | "video" | "slides" | "camara";
 
 const MAX_HIJOS_POR_NODO = 3;
 const MAX_BITRATE_BPS = 1_200_000; // 1.2 Mbps óptimo para 720p fluido
@@ -43,6 +45,7 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
   const [fuente, setFuente] = useState<FuenteTipo | null>(null);
   const [micActivo, setMicActivo] = useState(false);
   const [tieneAudioOrigen, setTieneAudioOrigen] = useState<boolean | null>(null);
+  const [camaraTrasera, setCamaraTrasera] = useState(true);
   const [copiado, setCopiado] = useState(false);
 
   // Diapositivas
@@ -220,6 +223,22 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
       if (sourceStreamRef.current) {
         actualizarStreamSalida(sourceStreamRef.current);
       }
+    }
+  };
+
+  // 4. Cámara en Vivo (Live Cam móvil / webcam)
+  const iniciarCamara = async (usarTrasera = camaraTrasera) => {
+    try {
+      sourceStreamRef.current?.getTracks().forEach((t) => t.stop());
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: usarTrasera ? "environment" : "user" },
+        audio: true,
+      });
+      setCamaraTrasera(usarTrasera);
+      setFuente("camara");
+      actualizarStreamSalida(stream);
+    } catch {
+      alert("No se pudo acceder a la cámara o micrófono.");
     }
   };
 
@@ -424,6 +443,27 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
                 className="hidden"
               />
             </label>
+
+            <button
+              onClick={() => iniciarCamara(camaraTrasera)}
+              className="flex w-full items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-left text-sm font-medium hover:border-emerald-500"
+            >
+              <Camera className="h-5 w-5 text-rose-400" />
+              <div>
+                <p>Cámara en Vivo (Live Cam)</p>
+                <p className="text-[11px] text-zinc-400">Transmite desde la cámara del móvil o PC</p>
+              </div>
+            </button>
+
+            {fuente === "camara" && (
+              <button
+                onClick={() => iniciarCamara(!camaraTrasera)}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Cambiar a cámara {camaraTrasera ? "Frontal" : "Trasera"}
+              </button>
+            )}
           </div>
         </div>
 
