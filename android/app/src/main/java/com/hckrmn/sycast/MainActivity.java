@@ -2,9 +2,11 @@ package com.hckrmn.sycast;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.UiModeManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.media.projection.MediaProjectionManager;
@@ -53,55 +55,60 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
 
         webView = new WebView(this);
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
+        webView.requestFocus();
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // Barra flotante nativa para transmitir pantalla / juegos en 2do plano
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(24, 16, 24, 16);
+        // Barra flotante nativa (solo en móvil/tablet; se oculta en TV Box)
+        if (!esTVBox()) {
+            LinearLayout topBar = new LinearLayout(this);
+            topBar.setOrientation(LinearLayout.HORIZONTAL);
+            topBar.setGravity(Gravity.CENTER_VERTICAL);
+            topBar.setPadding(24, 16, 24, 16);
 
-        txtSalaActiva = new TextView(this);
-        txtSalaActiva.setTextColor(Color.parseColor("#10B981"));
-        txtSalaActiva.setTextSize(12);
-        txtSalaActiva.setVisibility(View.GONE);
-        txtSalaActiva.setPadding(0, 0, 16, 0);
+            txtSalaActiva = new TextView(this);
+            txtSalaActiva.setTextColor(Color.parseColor("#10B981"));
+            txtSalaActiva.setTextSize(12);
+            txtSalaActiva.setVisibility(View.GONE);
+            txtSalaActiva.setPadding(0, 0, 16, 0);
 
-        btnCastNative = new Button(this);
-        btnCastNative.setText("SyCast v1.1 · Transmitir Pantalla / App");
-        btnCastNative.setTextSize(11);
-        btnCastNative.setTextColor(Color.parseColor("#09090B"));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#10B981"));
-        bg.setCornerRadius(40);
-        btnCastNative.setBackground(bg);
-        btnCastNative.setPadding(28, 12, 28, 12);
-        btnCastNative.setOnClickListener(v -> toggleScreenCast());
+            btnCastNative = new Button(this);
+            btnCastNative.setText("SyCast v1.1 · Transmitir Pantalla / App");
+            btnCastNative.setTextSize(11);
+            btnCastNative.setTextColor(Color.parseColor("#09090B"));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Color.parseColor("#10B981"));
+            bg.setCornerRadius(40);
+            btnCastNative.setBackground(bg);
+            btnCastNative.setPadding(28, 12, 28, 12);
+            btnCastNative.setOnClickListener(v -> toggleScreenCast());
 
-        btnCompartir = new Button(this);
-        btnCompartir.setText("Compartir");
-        btnCompartir.setTextSize(11);
-        btnCompartir.setTextColor(Color.parseColor("#09090B"));
-        GradientDrawable bgShare = new GradientDrawable();
-        bgShare.setColor(Color.parseColor("#38BDF8"));
-        bgShare.setCornerRadius(40);
-        btnCompartir.setBackground(bgShare);
-        btnCompartir.setPadding(24, 12, 24, 12);
-        btnCompartir.setVisibility(View.GONE);
-        btnCompartir.setOnClickListener(v -> compartirEnlaceSala());
+            btnCompartir = new Button(this);
+            btnCompartir.setText("Compartir");
+            btnCompartir.setTextSize(11);
+            btnCompartir.setTextColor(Color.parseColor("#09090B"));
+            GradientDrawable bgShare = new GradientDrawable();
+            bgShare.setColor(Color.parseColor("#38BDF8"));
+            bgShare.setCornerRadius(40);
+            btnCompartir.setBackground(bgShare);
+            btnCompartir.setPadding(24, 12, 24, 12);
+            btnCompartir.setVisibility(View.GONE);
+            btnCompartir.setOnClickListener(v -> compartirEnlaceSala());
 
-        topBar.addView(txtSalaActiva);
-        topBar.addView(btnCompartir);
-        topBar.addView(btnCastNative);
+            topBar.addView(txtSalaActiva);
+            topBar.addView(btnCompartir);
+            topBar.addView(btnCastNative);
 
-        FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        barParams.setMargins(16, 24, 16, 0);
-        root.addView(topBar, barParams);
+            FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP | Gravity.END);
+            barParams.setMargins(16, 24, 16, 0);
+            root.addView(topBar, barParams);
+        }
 
         setContentView(root);
 
@@ -182,6 +189,13 @@ public class MainActivity extends Activity {
         solicitarPermisos();
         iniciarServicioSegundoPlano();
         webView.loadUrl(APP_URL);
+    }
+
+    private boolean esTVBox() {
+        UiModeManager um = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
+        boolean isTv = um != null && um.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+        boolean hasTouch = getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+        return isTv || !hasTouch;
     }
 
     private void compartirEnlaceSala() {

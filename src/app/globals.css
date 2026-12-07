@@ -24,3 +24,9 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Foco visible para control remoto en TV Box / Android TV */
+*:focus-visible {
+  outline: 3px solid #10b981;
+  outline-offset: 3px;
+}

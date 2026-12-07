@@ -26,7 +26,9 @@ import org.webrtc.MediaConstraints;
 import org.webrtc.MediaStream;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
+import org.webrtc.RtpParameters;
 import org.webrtc.RtpReceiver;
+import org.webrtc.RtpSender;
 import org.webrtc.ScreenCapturerAndroid;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
@@ -272,7 +274,19 @@ public class ScreenCastService extends Service {
         peers.put(viewerId, pc);
 
         List<String> streamIds = Collections.singletonList("sycast_stream");
-        if (videoTrack != null) pc.addTrack(videoTrack, streamIds);
+        if (videoTrack != null) {
+            RtpSender videoSender = pc.addTrack(videoTrack, streamIds);
+            if (videoSender != null) {
+                RtpParameters params = videoSender.getParameters();
+                if (params.encodings != null && !params.encodings.isEmpty()) {
+                    params.encodings.get(0).maxBitrateBps = 2_500_000;
+                    params.encodings.get(0).minBitrateBps = 600_000;
+                    params.encodings.get(0).maxFramerate = 30;
+                }
+                params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE;
+                videoSender.setParameters(params);
+            }
+        }
         if (audioTrack != null) pc.addTrack(audioTrack, streamIds);
 
         pc.createOffer(new SimpleSdpObserver() {
