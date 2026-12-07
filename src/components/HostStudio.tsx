@@ -31,7 +31,7 @@ interface NodoArbol {
 
 function generarCodigo() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let res = "SYNC-";
+  let res = "";
   for (let i = 0; i < 4; i++) {
     res += chars[Math.floor(Math.random() * chars.length)];
   }
@@ -63,9 +63,11 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const sourceStreamRef = useRef<MediaStream | null>(null);
 
+  const peerIdHost = `synccast-${salaId}`;
+
   const joinUrl =
     typeof window !== "undefined"
-      ? `${window.location.origin}/?sala=${salaId}`
+      ? `${window.location.origin}/${salaId}`
       : "";
 
   // Inicializar PeerJS como Host
@@ -73,12 +75,12 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
     let mounted = true;
     import("peerjs").then(({ default: PeerClass }) => {
       if (!mounted) return;
-      const peer = new PeerClass(salaId);
+      const peer = new PeerClass(peerIdHost);
       peerRef.current = peer;
 
       peer.on("open", () => {
         setEstadoPeer("Sala activa · Modo Árbol P2P (hasta 30+ dispositivos)");
-        arbolRef.current = [{ id: salaId, hijos: [] }];
+        arbolRef.current = [{ id: peerIdHost, hijos: [] }];
       });
 
       peer.on("connection", (conn) => {
@@ -93,7 +95,7 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
             (n) => n.hijos.length < MAX_HIJOS_POR_NODO
           );
 
-          if (!padre || padre.id === salaId) {
+          if (!padre || padre.id === peerIdHost) {
             // Conectar directo al Emisor
             if (padre) padre.hijos.push(viewerId);
             if (!directosRef.current.includes(viewerId)) {
@@ -138,7 +140,7 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
       streamSalidaRef.current?.getTracks().forEach((t) => t.stop());
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
-  }, [salaId]);
+  }, [peerIdHost]);
 
   const limitarBitrate = (call: ReturnType<Peer["call"]>) => {
     const pc = call?.peerConnection;

@@ -87,7 +87,7 @@ export default function Home() {
                 required
                 value={codigoSala}
                 onChange={(e) => setCodigoSala(e.target.value.toUpperCase())}
-                placeholder="Ej. SYNC-A1B2"
+                placeholder="Ej. A7K2"
                 className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-mono uppercase outline-none focus:border-sky-400"
               />
               <button

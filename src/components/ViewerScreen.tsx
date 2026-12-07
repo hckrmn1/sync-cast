@@ -73,7 +73,10 @@ export default function ViewerScreen({
       const peer = new PeerClass();
 
       peer.on("open", () => {
-        const conn = peer.connect(salaId);
+        const targetId = salaId.startsWith("SYNC-")
+          ? salaId
+          : `synccast-${salaId}`;
+        const conn = peer.connect(targetId);
         conn.on("open", () => {
           setEstado("Conectado · Esperando transmisión del emisor...");
         });
