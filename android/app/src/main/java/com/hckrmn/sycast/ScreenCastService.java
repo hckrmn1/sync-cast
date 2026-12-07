@@ -6,11 +6,9 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.content.ComponentCallbacks;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
-import android.content.res.Configuration;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.AudioAttributes;
@@ -23,7 +21,9 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.view.Display;
 import android.view.Surface;
+import android.view.WindowManager;
 import android.widget.Toast;
 
 import org.json.JSONObject;
@@ -89,10 +89,11 @@ public class ScreenCastService extends Service {
     private final Map<String, PeerConnection> peers = new ConcurrentHashMap<>();
     private final Map<String, DataChannel> audioChannels = new ConcurrentHashMap<>();
     private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
-    private int currentWidth = 720;
-    private int currentHeight = 1280;
-    private int currentDpi = 320;
-    private ComponentCallbacks orientationCallbacks;
+    private int currentWidth = 540;
+    private int currentHeight = 960;
+    private int currentDpi = 240;
+    private DisplayManager displayManager;
+    private DisplayManager.DisplayListener displayListener;
 
     @Override
     public void onCreate() {
@@ -197,9 +198,10 @@ public class ScreenCastService extends Service {
             }
         }, new Handler(Looper.getMainLooper()));
 
-        boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        currentWidth = isLandscape ? 1280 : 720;
-        currentHeight = isLandscape ? 720 : 1280;
+        displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+        boolean isLandscape = esHorizontal();
+        currentWidth = isLandscape ? 960 : 540;
+        currentHeight = isLandscape ? 540 : 960;
         currentDpi = getResources().getDisplayMetrics().densityDpi;
 
         surfaceHelper = SurfaceTextureHelper.create("SyCastCapture", eglBase.getEglBaseContext());
@@ -220,12 +222,15 @@ public class ScreenCastService extends Service {
                 null
         );
 
-        orientationCallbacks = new ComponentCallbacks() {
+        displayListener = new DisplayManager.DisplayListener() {
+            @Override public void onDisplayAdded(int displayId) {}
+            @Override public void onDisplayRemoved(int displayId) {}
             @Override
-            public void onConfigurationChanged(Configuration newConfig) {
-                boolean land = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE;
-                int w = land ? 1280 : 720;
-                int h = land ? 720 : 1280;
+            public void onDisplayChanged(int displayId) {
+                if (displayId != Display.DEFAULT_DISPLAY) return;
+                boolean land = esHorizontal();
+                int w = land ? 960 : 540;
+                int h = land ? 540 : 960;
                 if (w != currentWidth || h != currentHeight) {
                     currentWidth = w;
                     currentHeight = h;
@@ -233,17 +238,23 @@ public class ScreenCastService extends Service {
                     if (virtualDisplay != null) virtualDisplay.resize(w, h, currentDpi);
                 }
             }
-
-            @Override
-            public void onLowMemory() {}
         };
-        registerComponentCallbacks(orientationCallbacks);
+        if (displayManager != null) {
+            displayManager.registerDisplayListener(displayListener, new Handler(Looper.getMainLooper()));
+        }
 
         videoTrack = factory.createVideoTrack("SYCAST_VIDEO", videoSource);
         audioSource = factory.createAudioSource(new MediaConstraints());
         audioTrack = factory.createAudioTrack("SYCAST_AUDIO", audioSource);
 
         iniciarCapturaAudioInterno();
+    }
+
+    private boolean esHorizontal() {
+        WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null) return false;
+        int rot = wm.getDefaultDisplay().getRotation();
+        return rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270;
     }
 
     private void iniciarCapturaAudioInterno() {
@@ -389,8 +400,8 @@ public class ScreenCastService extends Service {
                     try {
                         RtpParameters params = videoSenderHolder[0].getParameters();
                         if (params.encodings != null && !params.encodings.isEmpty()) {
-                            params.encodings.get(0).maxBitrateBps = 4_500_000;
-                            params.encodings.get(0).minBitrateBps = 1_500_000;
+                            params.encodings.get(0).maxBitrateBps = 1_500_000;
+                            params.encodings.get(0).minBitrateBps = 400_000;
                             params.encodings.get(0).maxFramerate = 30;
                             params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE;
                             videoSenderHolder[0].setParameters(params);
@@ -498,8 +509,8 @@ public class ScreenCastService extends Service {
             pc.close();
         }
         peers.clear();
-        if (orientationCallbacks != null) {
-            unregisterComponentCallbacks(orientationCallbacks);
+        if (displayManager != null && displayListener != null) {
+            displayManager.unregisterDisplayListener(displayListener);
         }
         if (virtualDisplay != null) virtualDisplay.release();
         if (captureSurface != null) captureSurface.release();

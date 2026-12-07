@@ -432,8 +432,6 @@ export default function ViewerScreen({
             ref={videoRef}
             autoPlay
             playsInline
-            controls={!expandido}
-            controlsList="nofullscreen nodownload"
             disablePictureInPicture
             onDoubleClick={() => {
               if (!expandido) abrirExpandido();
