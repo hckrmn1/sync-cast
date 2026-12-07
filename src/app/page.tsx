@@ -99,6 +99,9 @@ export default function Home() {
             </form>
           </div>
         </div>
+        <p className="mt-10 text-xs text-zinc-500">
+          Desarrollado por <strong className="text-zinc-300">hckrmn</strong>
+        </p>
       </div>
     </main>
   );

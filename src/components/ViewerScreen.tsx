@@ -517,27 +517,55 @@ export default function ViewerScreen({
       </div>
 
       {/* Guía rápida de controles para espectadores (Android y PC) */}
-      <div className="mt-4 grid gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 text-xs text-zinc-300 sm:grid-cols-2">
-        <div>
-          <p className="font-semibold text-emerald-400">
-            En Celular (Android / iPhone)
-          </p>
-          <ul className="mt-1.5 space-y-1 text-zinc-400">
-            <li>• Toca <strong>Pantalla completa</strong> (o doble toque al video).</li>
-            <li>• <strong>2 dedos (pellizco):</strong> acercar o alejar zoom.</li>
-            <li>• <strong>1 dedo (arrastrar):</strong> mover el video libremente.</li>
-            <li>• <strong>1 toque:</strong> mostrar/ocultar <em>Girar 90°</em>, <em>Estirar</em> y <em>Audio</em>.</li>
-          </ul>
+      <div className="mt-4 rounded-2xl border border-emerald-500/25 bg-zinc-900/80 p-4 text-xs text-zinc-300">
+        <p className="mb-3 rounded-xl bg-emerald-500/15 px-3 py-2 text-center font-semibold text-emerald-300">
+          💡 Recomendación: Presiona siempre el botón verde{" "}
+          <strong className="text-white">Pantalla completa</strong> para usar
+          todas las funciones de zoom, giro y encuadre.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <p className="font-semibold text-emerald-400">
+              En Pantalla Completa — Celular (Android / iPhone)
+            </p>
+            <ul className="mt-1.5 space-y-1 text-zinc-400">
+              <li>
+                • <strong>2 dedos (pellizco + arrastrar):</strong> haz zoom y
+                mueve la imagen al mismo tiempo.
+              </li>
+              <li>
+                • <strong>1 dedo (arrastrar):</strong> mueve el video libremente.
+              </li>
+              <li>
+                • <strong>1 toque o botón Ocultar:</strong> muestra/oculta{" "}
+                <em>Girar 90°</em>, <em>Estirar</em>, <em>Zoom</em> y{" "}
+                <em>Audio</em>.
+              </li>
+            </ul>
+          </div>
+          <div>
+            <p className="font-semibold text-sky-400">
+              En Pantalla Completa — PC / Laptop
+            </p>
+            <ul className="mt-1.5 space-y-1 text-zinc-400">
+              <li>
+                • <strong>Rueda del mouse:</strong> acerca o aleja el zoom
+                (hasta 4x).
+              </li>
+              <li>
+                • <strong>Clic + arrastrar:</strong> mueve el encuadre a tu
+                gusto.
+              </li>
+              <li>
+                • <strong>1 clic o botón Ocultar:</strong> muestra/oculta los
+                controles flotantes.
+              </li>
+            </ul>
+          </div>
         </div>
-        <div>
-          <p className="font-semibold text-sky-400">En PC / Laptop</p>
-          <ul className="mt-1.5 space-y-1 text-zinc-400">
-            <li>• Haz clic en <strong>Pantalla completa</strong> (o doble clic al video).</li>
-            <li>• <strong>Rueda del mouse:</strong> acercar o alejar zoom (hasta 4x).</li>
-            <li>• <strong>Clic + arrastrar:</strong> mover el encuadre a tu gusto.</li>
-            <li>• <strong>1 clic:</strong> mostrar/ocultar controles flotantes.</li>
-          </ul>
-        </div>
+        <p className="mt-3 border-t border-zinc-800 pt-2 text-right text-[11px] text-zinc-500">
+          Créditos: <strong className="text-zinc-300">hckrmn</strong>
+        </p>
       </div>
     </div>
   );
