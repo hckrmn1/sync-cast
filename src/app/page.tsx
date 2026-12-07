@@ -157,14 +157,26 @@ export default function Home() {
               {t.donateDesc}
             </p>
 
-            <div className="mt-5 rounded-2xl border border-zinc-800 bg-zinc-950 p-4">
-              <div className="flex items-center justify-center gap-2 text-xs font-semibold text-emerald-400">
-                <QrCode className="h-4 w-4" />
-                Ko-fi / PayPal / QR Simple (Bolivia)
+            <div className="mt-5 space-y-3">
+              <a
+                href="https://ko-fi.com/hckrmn"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FF5E5B] py-3 text-xs font-bold text-white shadow-lg transition hover:brightness-110"
+              >
+                <Heart className="h-4 w-4 fill-white" />
+                Apoyar en Ko-fi (ko-fi.com/hckrmn)
+              </a>
+
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-3 text-center">
+                <div className="flex items-center justify-center gap-2 text-xs font-semibold text-emerald-400">
+                  <QrCode className="h-4 w-4" />
+                  PayPal · Tarjetas Internacionales
+                </div>
+                <p className="mt-1 text-[11px] text-zinc-400">
+                  Aportes seguros desde cualquier país vía Ko-fi.
+                </p>
               </div>
-              <p className="mt-2 text-[11px] text-zinc-400">
-                <code>public/qr-donacion.png</code>
-              </p>
             </div>
 
             <button

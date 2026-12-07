@@ -70,4 +70,4 @@ npm run dev
 
 ---
 
-Desarrollado por **hckrmn**.
+Desarrollado por **hckrmn** · Apoya el proyecto en [ko-fi.com/hckrmn](https://ko-fi.com/hckrmn).
