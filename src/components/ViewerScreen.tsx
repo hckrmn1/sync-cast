@@ -50,6 +50,8 @@ export default function ViewerScreen({
     origPanX: number;
     origPanY: number;
     pinchDist: number | null;
+    pinchMidX: number;
+    pinchMidY: number;
     origZoom: number;
   }>({
     activo: false,
@@ -59,6 +61,8 @@ export default function ViewerScreen({
     origPanX: 0,
     origPanY: 0,
     pinchDist: null,
+    pinchMidX: 0,
+    pinchMidY: 0,
     origZoom: 1,
   });
 
@@ -159,14 +163,24 @@ export default function ViewerScreen({
     }
   };
 
-  // Gestos táctiles: 1 dedo mover, 2 dedos pellizco (zoom)
+  // Gestos táctiles: 1 dedo mover, 2 dedos pellizco (zoom) + mover simultáneo
   const distanciaToques = (t1: React.Touch, t2: React.Touch) =>
     Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+  const puntoMedio = (t1: React.Touch, t2: React.Touch) => ({
+    x: (t1.clientX + t2.clientX) / 2,
+    y: (t1.clientY + t2.clientY) / 2,
+  });
 
   const onTouchStart = (e: React.TouchEvent) => {
     if (!expandido) return;
     if (e.touches.length === 2) {
+      const mid = puntoMedio(e.touches[0], e.touches[1]);
       dragRef.current.pinchDist = distanciaToques(e.touches[0], e.touches[1]);
+      dragRef.current.pinchMidX = mid.x;
+      dragRef.current.pinchMidY = mid.y;
+      dragRef.current.origPanX = pan.x;
+      dragRef.current.origPanY = pan.y;
       dragRef.current.origZoom = zoom;
       dragRef.current.movido = true;
     } else if (e.touches.length === 1) {
@@ -183,12 +197,20 @@ export default function ViewerScreen({
     if (!expandido) return;
     if (e.touches.length === 2 && dragRef.current.pinchDist) {
       const dist = distanciaToques(e.touches[0], e.touches[1]);
+      const mid = puntoMedio(e.touches[0], e.touches[1]);
       const nuevoZoom = Math.min(
         4,
         Math.max(1, dragRef.current.origZoom * (dist / dragRef.current.pinchDist))
       );
       setZoom(nuevoZoom);
-      if (nuevoZoom === 1) setPan({ x: 0, y: 0 });
+      if (nuevoZoom === 1) {
+        setPan({ x: 0, y: 0 });
+      } else {
+        setPan({
+          x: dragRef.current.origPanX + (mid.x - dragRef.current.pinchMidX),
+          y: dragRef.current.origPanY + (mid.y - dragRef.current.pinchMidY),
+        });
+      }
       dragRef.current.movido = true;
     } else if (e.touches.length === 1 && dragRef.current.activo) {
       const dx = e.touches[0].clientX - dragRef.current.startX;
@@ -203,9 +225,19 @@ export default function ViewerScreen({
     }
   };
 
-  const onTouchEnd = () => {
+  const onTouchEnd = (e: React.TouchEvent) => {
     if (!expandido) return;
     lastTouchRef.current = Date.now();
+    if (e.touches.length === 1) {
+      // Transición suave si se suelta 1 de los 2 dedos
+      dragRef.current.activo = true;
+      dragRef.current.startX = e.touches[0].clientX;
+      dragRef.current.startY = e.touches[0].clientY;
+      dragRef.current.origPanX = pan.x;
+      dragRef.current.origPanY = pan.y;
+      dragRef.current.pinchDist = null;
+      return;
+    }
     if (!dragRef.current.movido) {
       setMostrarControles((v) => !v);
     }
