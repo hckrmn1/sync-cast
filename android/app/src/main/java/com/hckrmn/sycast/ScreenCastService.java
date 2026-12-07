@@ -6,9 +6,11 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ComponentCallbacks;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.AudioAttributes;
@@ -87,6 +89,10 @@ public class ScreenCastService extends Service {
     private final Map<String, PeerConnection> peers = new ConcurrentHashMap<>();
     private final Map<String, DataChannel> audioChannels = new ConcurrentHashMap<>();
     private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
+    private int currentWidth = 720;
+    private int currentHeight = 1280;
+    private int currentDpi = 320;
+    private ComponentCallbacks orientationCallbacks;
 
     @Override
     public void onCreate() {
@@ -191,12 +197,13 @@ public class ScreenCastService extends Service {
             }
         }, new Handler(Looper.getMainLooper()));
 
-        int width = 720;
-        int height = 1280;
-        int dpi = getResources().getDisplayMetrics().densityDpi;
+        boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        currentWidth = isLandscape ? 1280 : 720;
+        currentHeight = isLandscape ? 720 : 1280;
+        currentDpi = getResources().getDisplayMetrics().densityDpi;
 
         surfaceHelper = SurfaceTextureHelper.create("SyCastCapture", eglBase.getEglBaseContext());
-        surfaceHelper.setTextureSize(width, height);
+        surfaceHelper.setTextureSize(currentWidth, currentHeight);
         videoSource = factory.createVideoSource(true);
         videoSource.getCapturerObserver().onCapturerStarted(true);
         surfaceHelper.startListening(frame -> videoSource.getCapturerObserver().onFrameCaptured(frame));
@@ -204,14 +211,33 @@ public class ScreenCastService extends Service {
         captureSurface = new Surface(surfaceHelper.getSurfaceTexture());
         virtualDisplay = mediaProjection.createVirtualDisplay(
                 "SyCastDisplay",
-                width,
-                height,
-                dpi,
+                currentWidth,
+                currentHeight,
+                currentDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 captureSurface,
                 null,
                 null
         );
+
+        orientationCallbacks = new ComponentCallbacks() {
+            @Override
+            public void onConfigurationChanged(Configuration newConfig) {
+                boolean land = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE;
+                int w = land ? 1280 : 720;
+                int h = land ? 720 : 1280;
+                if (w != currentWidth || h != currentHeight) {
+                    currentWidth = w;
+                    currentHeight = h;
+                    if (surfaceHelper != null) surfaceHelper.setTextureSize(w, h);
+                    if (virtualDisplay != null) virtualDisplay.resize(w, h, currentDpi);
+                }
+            }
+
+            @Override
+            public void onLowMemory() {}
+        };
+        registerComponentCallbacks(orientationCallbacks);
 
         videoTrack = factory.createVideoTrack("SYCAST_VIDEO", videoSource);
         audioSource = factory.createAudioSource(new MediaConstraints());
@@ -363,8 +389,8 @@ public class ScreenCastService extends Service {
                     try {
                         RtpParameters params = videoSenderHolder[0].getParameters();
                         if (params.encodings != null && !params.encodings.isEmpty()) {
-                            params.encodings.get(0).maxBitrateBps = 2_500_000;
-                            params.encodings.get(0).minBitrateBps = 600_000;
+                            params.encodings.get(0).maxBitrateBps = 4_500_000;
+                            params.encodings.get(0).minBitrateBps = 1_500_000;
                             params.encodings.get(0).maxFramerate = 30;
                             params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE;
                             videoSenderHolder[0].setParameters(params);
@@ -472,6 +498,9 @@ public class ScreenCastService extends Service {
             pc.close();
         }
         peers.clear();
+        if (orientationCallbacks != null) {
+            unregisterComponentCallbacks(orientationCallbacks);
+        }
         if (virtualDisplay != null) virtualDisplay.release();
         if (captureSurface != null) captureSurface.release();
         if (mediaProjection != null) mediaProjection.stop();

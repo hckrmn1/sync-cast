@@ -147,8 +147,8 @@ export default function ViewerScreen({
             src.connect(ctx.destination);
 
             const now = ctx.currentTime;
-            if (nextAudioTimeRef.current < now || nextAudioTimeRef.current > now + 0.3) {
-              nextAudioTimeRef.current = now + 0.02;
+            if (nextAudioTimeRef.current < now || nextAudioTimeRef.current > now + 0.12) {
+              nextAudioTimeRef.current = now + 0.015;
             }
             src.start(nextAudioTimeRef.current);
             nextAudioTimeRef.current += buffer.duration;
