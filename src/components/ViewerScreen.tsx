@@ -43,11 +43,18 @@ export default function ViewerScreen({
   const hijosPendientesRef = useRef<string[]>([]);
   const lastTouchRef = useRef(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const gainNodeRef = useRef<GainNode | null>(null);
   const nextAudioTimeRef = useRef(0);
   const silenciadoRef = useRef(false);
 
   useEffect(() => {
     silenciadoRef.current = silenciado;
+    if (gainNodeRef.current && audioCtxRef.current) {
+      gainNodeRef.current.gain.setValueAtTime(
+        silenciado ? 0 : 1,
+        audioCtxRef.current.currentTime
+      );
+    }
   }, [silenciado]);
 
   // Refs para gestos táctiles y mouse
@@ -128,6 +135,12 @@ export default function ViewerScreen({
             }
             const ctx = audioCtxRef.current || new AudioContext({ sampleRate: 24000 });
             audioCtxRef.current = ctx;
+            if (!gainNodeRef.current) {
+              const g = ctx.createGain();
+              g.gain.value = silenciadoRef.current ? 0 : 1;
+              g.connect(ctx.destination);
+              gainNodeRef.current = g;
+            }
             if (ctx.state === "suspended") {
               ctx.resume().catch(() => {});
             }
@@ -144,7 +157,7 @@ export default function ViewerScreen({
 
             const src = ctx.createBufferSource();
             src.buffer = buffer;
-            src.connect(ctx.destination);
+            src.connect(gainNodeRef.current);
 
             const now = ctx.currentTime;
             if (nextAudioTimeRef.current < now || nextAudioTimeRef.current > now + 0.35) {

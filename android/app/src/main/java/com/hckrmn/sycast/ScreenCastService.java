@@ -208,6 +208,7 @@ public class ScreenCastService extends Service {
         surfaceHelper = SurfaceTextureHelper.create("SyCastCapture", eglBase.getEglBaseContext());
         surfaceHelper.setTextureSize(currentWidth, currentHeight);
         videoSource = factory.createVideoSource(true);
+        videoSource.adaptOutputFormat(currentWidth, currentHeight, 30);
         videoSource.getCapturerObserver().onCapturerStarted(true);
         surfaceHelper.startListening(frame -> videoSource.getCapturerObserver().onFrameCaptured(frame));
 
@@ -228,15 +229,8 @@ public class ScreenCastService extends Service {
             @Override public void onDisplayRemoved(int displayId) {}
             @Override
             public void onDisplayChanged(int displayId) {
-                if (displayId != Display.DEFAULT_DISPLAY) return;
-                boolean land = esHorizontal();
-                int w = land ? 960 : 540;
-                int h = land ? 540 : 960;
-                if (w != currentWidth || h != currentHeight) {
-                    currentWidth = w;
-                    currentHeight = h;
-                    if (surfaceHelper != null) surfaceHelper.setTextureSize(w, h);
-                    if (virtualDisplay != null) virtualDisplay.resize(w, h, currentDpi);
+                if (displayId == Display.DEFAULT_DISPLAY) {
+                    verificarOrientacion();
                 }
             }
         };
@@ -244,11 +238,33 @@ public class ScreenCastService extends Service {
             displayManager.registerDisplayListener(displayListener, new Handler(Looper.getMainLooper()));
         }
 
+        // Chequeo cada 500ms por si YouTube/juegos fuerzan rotación sin disparar onDisplayChanged
+        heartbeatHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                verificarOrientacion();
+                heartbeatHandler.postDelayed(this, 500);
+            }
+        }, 500);
+
         videoTrack = factory.createVideoTrack("SYCAST_VIDEO", videoSource);
         audioSource = factory.createAudioSource(new MediaConstraints());
         audioTrack = factory.createAudioTrack("SYCAST_AUDIO", audioSource);
 
         iniciarCapturaAudioInterno();
+    }
+
+    private void verificarOrientacion() {
+        boolean land = esHorizontal();
+        int w = land ? 960 : 540;
+        int h = land ? 540 : 960;
+        if (w != currentWidth || h != currentHeight) {
+            currentWidth = w;
+            currentHeight = h;
+            if (surfaceHelper != null) surfaceHelper.setTextureSize(w, h);
+            if (videoSource != null) videoSource.adaptOutputFormat(w, h, 30);
+            if (virtualDisplay != null) virtualDisplay.resize(w, h, currentDpi);
+        }
     }
 
     private boolean esHorizontal() {
