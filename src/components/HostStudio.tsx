@@ -1,0 +1,389 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Film,
+  Image as ImageIcon,
+  Mic,
+  MicOff,
+  MonitorUp,
+  Radio,
+  Users,
+  Copy,
+  Check,
+} from "lucide-react";
+import type Peer from "peerjs";
+
+type FuenteTipo = "pantalla" | "video" | "slides";
+
+function generarCodigo() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let res = "SYNC-";
+  for (let i = 0; i < 4; i++) {
+    res += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return res;
+}
+
+export default function HostStudio({ onVolver }: { onVolver: () => void }) {
+  const [salaId] = useState(generarCodigo);
+  const [estadoPeer, setEstadoPeer] = useState("Conectando señalización...");
+  const [espectadores, setEspectadores] = useState<string[]>([]);
+  const [fuente, setFuente] = useState<FuenteTipo | null>(null);
+  const [micActivo, setMicActivo] = useState(false);
+  const [copiado, setCopiado] = useState(false);
+
+  // Diapositivas
+  const [slides, setSlides] = useState<string[]>([]);
+  const [slideIdx, setSlideIdx] = useState(0);
+
+  const peerRef = useRef<Peer | null>(null);
+  const streamSalidaRef = useRef<MediaStream | null>(null);
+  const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
+  const videoArchivoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const sourceStreamRef = useRef<MediaStream | null>(null);
+
+  const joinUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/?sala=${salaId}`
+      : "";
+
+  // Inicializar PeerJS como Host
+  useEffect(() => {
+    let mounted = true;
+    import("peerjs").then(({ default: PeerClass }) => {
+      if (!mounted) return;
+      const peer = new PeerClass(salaId);
+      peerRef.current = peer;
+
+      peer.on("open", () => {
+        setEstadoPeer("Sala activa · Esperando dispositivos");
+      });
+
+      peer.on("connection", (conn) => {
+        conn.on("open", () => {
+          setEspectadores((prev) =>
+            prev.includes(conn.peer) ? prev : [...prev, conn.peer]
+          );
+          if (streamSalidaRef.current) {
+            peer.call(conn.peer, streamSalidaRef.current);
+          }
+        });
+        conn.on("close", () => {
+          setEspectadores((prev) => prev.filter((id) => id !== conn.peer));
+        });
+      });
+
+      peer.on("error", (err) => {
+        setEstadoPeer(`Error: ${err.message}`);
+      });
+    });
+
+    return () => {
+      mounted = false;
+      peerRef.current?.destroy();
+      streamSalidaRef.current?.getTracks().forEach((t) => t.stop());
+      micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, [salaId]);
+
+  // Mezclar video del origen + audio del origen + micrófono opcional
+  const actualizarStreamSalida = (baseStream: MediaStream) => {
+    sourceStreamRef.current = baseStream;
+
+    const ctx = audioCtxRef.current || new AudioContext();
+    audioCtxRef.current = ctx;
+    const dest = ctx.createMediaStreamDestination();
+
+    if (baseStream.getAudioTracks().length > 0) {
+      const srcAudio = ctx.createMediaStreamSource(
+        new MediaStream(baseStream.getAudioTracks())
+      );
+      srcAudio.connect(dest);
+    }
+
+    if (micActivo && micStreamRef.current) {
+      const micAudio = ctx.createMediaStreamSource(micStreamRef.current);
+      micAudio.connect(dest);
+    }
+
+    const tracks = [
+      ...baseStream.getVideoTracks(),
+      ...dest.stream.getAudioTracks(),
+    ];
+    const combinado = new MediaStream(tracks);
+    streamSalidaRef.current = combinado;
+
+    if (videoPreviewRef.current) {
+      videoPreviewRef.current.srcObject = combinado;
+    }
+
+    // Enviar a todos los espectadores ya conectados
+    if (peerRef.current) {
+      espectadores.forEach((viewerId) => {
+        peerRef.current?.call(viewerId, combinado);
+      });
+    }
+  };
+
+  const toggleMic = async () => {
+    if (!micActivo) {
+      try {
+        const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+        micStreamRef.current = mic;
+        setMicActivo(true);
+        if (sourceStreamRef.current) {
+          actualizarStreamSalida(sourceStreamRef.current);
+        }
+      } catch {
+        alert("No se pudo acceder al micrófono.");
+      }
+    } else {
+      micStreamRef.current?.getTracks().forEach((t) => t.stop());
+      micStreamRef.current = null;
+      setMicActivo(false);
+      if (sourceStreamRef.current) {
+        actualizarStreamSalida(sourceStreamRef.current);
+      }
+    }
+  };
+
+  // 1. Compartir Pantalla / App
+  const iniciarPantalla = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+      });
+      setFuente("pantalla");
+      actualizarStreamSalida(stream);
+    } catch {
+      alert("No se pudo iniciar la captura de pantalla.");
+    }
+  };
+
+  // 2. Transmitir Video / Película local
+  const handleVideoLocal = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !videoArchivoRef.current) return;
+    const url = URL.createObjectURL(file);
+    const vid = videoArchivoRef.current;
+    vid.src = url;
+    vid.onloadedmetadata = () => {
+      vid.play();
+      const cap = (
+        vid as HTMLVideoElement & { captureStream?: () => MediaStream }
+      ).captureStream?.();
+      if (cap) {
+        setFuente("video");
+        actualizarStreamSalida(cap);
+      }
+    };
+  };
+
+  // 3. Diapositivas / Imágenes
+  const handleSlides = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    const urls = files.map((f) => URL.createObjectURL(f));
+    setSlides(urls);
+    setSlideIdx(0);
+    setFuente("slides");
+
+    if (canvasRef.current) {
+      const stream = canvasRef.current.captureStream(15);
+      actualizarStreamSalida(stream);
+    }
+  };
+
+  useEffect(() => {
+    if (fuente !== "slides" || slides.length === 0 || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const img = new Image();
+    img.src = slides[slideIdx];
+    img.onload = () => {
+      ctx.fillStyle = "#09090b";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const scale = Math.min(
+        canvas.width / img.width,
+        canvas.height / img.height
+      );
+      const w = img.width * scale;
+      const h = img.height * scale;
+      ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+    };
+  }, [fuente, slides, slideIdx]);
+
+  const copiarEnlace = () => {
+    navigator.clipboard.writeText(joinUrl);
+    setCopiado(true);
+    setTimeout(() => setCopiado(false), 2000);
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <button
+            onClick={onVolver}
+            className="text-xs font-medium text-zinc-400 hover:text-white"
+          >
+            ← Volver al inicio
+          </button>
+          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold">
+            <Radio className="h-5 w-5 text-emerald-400" />
+            Estudio de Transmisión
+          </h1>
+          <p className="text-xs text-zinc-400">{estadoPeer}</p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-semibold">
+            <Users className="h-4 w-4 text-emerald-400" />
+            {espectadores.length} conectados
+          </div>
+          <button
+            onClick={toggleMic}
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
+              micActivo
+                ? "bg-rose-600 text-white"
+                : "border border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+            }`}
+          >
+            {micActivo ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+            {micActivo ? "Micrófono ON" : "Activar Micrófono"}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Panel izquierdo: Código QR y Controles de Fuente */}
+        <div className="space-y-6 lg:col-span-4">
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-5 text-center">
+            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              Código de Sala
+            </p>
+            <p className="mt-1 font-mono text-3xl font-bold tracking-widest text-emerald-400">
+              {salaId}
+            </p>
+            {joinUrl && (
+              <div className="mx-auto mt-4 inline-block rounded-xl bg-white p-3">
+                <QRCodeSVG value={joinUrl} size={150} />
+              </div>
+            )}
+            <button
+              onClick={copiarEnlace}
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 py-2 text-xs font-semibold hover:bg-zinc-800"
+            >
+              {copiado ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" /> Enlace copiado
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" /> Copiar enlace de invitación
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              ¿Qué deseas transmitir?
+            </p>
+
+            <button
+              onClick={iniciarPantalla}
+              className="flex w-full items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-left text-sm font-medium hover:border-emerald-500"
+            >
+              <MonitorUp className="h-5 w-5 text-emerald-400" />
+              <div>
+                <p>Pantalla o Aplicación</p>
+                <p className="text-[11px] text-zinc-400">Comparte tu pantalla y audio</p>
+              </div>
+            </button>
+
+            <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-left text-sm font-medium hover:border-emerald-500">
+              <Film className="h-5 w-5 text-amber-400" />
+              <div>
+                <p>Película / Video Local</p>
+                <p className="text-[11px] text-zinc-400">Directo del archivo con audio</p>
+              </div>
+              <input
+                type="file"
+                accept="video/*"
+                onChange={handleVideoLocal}
+                className="hidden"
+              />
+            </label>
+
+            <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-left text-sm font-medium hover:border-emerald-500">
+              <ImageIcon className="h-5 w-5 text-sky-400" />
+              <div>
+                <p>Diapositivas / Imágenes</p>
+                <p className="text-[11px] text-zinc-400">Selecciona varias imágenes</p>
+              </div>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleSlides}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Panel derecho: Vista previa en vivo */}
+        <div className="lg:col-span-8">
+          <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-black">
+            <video
+              ref={videoPreviewRef}
+              autoPlay
+              muted
+              playsInline
+              className="aspect-video w-full object-contain"
+            />
+          </div>
+
+          {fuente === "slides" && slides.length > 0 && (
+            <div className="mt-4 flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3">
+              <button
+                onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
+                disabled={slideIdx === 0}
+                className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" /> Anterior
+              </button>
+              <span className="text-xs font-medium text-zinc-300">
+                Diapositiva {slideIdx + 1} de {slides.length}
+              </span>
+              <button
+                onClick={() =>
+                  setSlideIdx((i) => Math.min(slides.length - 1, i + 1))
+                }
+                disabled={slideIdx === slides.length - 1}
+                className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+              >
+                Siguiente <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Elementos ocultos para captura */}
+          <video ref={videoArchivoRef} controls className="mt-4 w-full rounded-xl" hidden={fuente !== "video"} />
+          <canvas ref={canvasRef} width={1280} height={720} className="hidden" />
+        </div>
+      </div>
+    </div>
+  );
+}
