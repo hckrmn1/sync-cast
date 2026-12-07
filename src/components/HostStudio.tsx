@@ -19,6 +19,14 @@ import type Peer from "peerjs";
 
 type FuenteTipo = "pantalla" | "video" | "slides";
 
+const MAX_HIJOS_POR_NODO = 3;
+const MAX_BITRATE_BPS = 1_200_000; // 1.2 Mbps óptimo para 720p fluido
+
+interface NodoArbol {
+  id: string;
+  hijos: string[];
+}
+
 function generarCodigo() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let res = "SYNC-";
@@ -43,6 +51,8 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
 
   const peerRef = useRef<Peer | null>(null);
   const streamSalidaRef = useRef<MediaStream | null>(null);
+  const arbolRef = useRef<NodoArbol[]>([]);
+  const directosRef = useRef<string[]>([]);
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
   const videoArchivoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -64,20 +74,53 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
       peerRef.current = peer;
 
       peer.on("open", () => {
-        setEstadoPeer("Sala activa · Esperando dispositivos");
+        setEstadoPeer("Sala activa · Modo Árbol P2P (hasta 30+ dispositivos)");
+        arbolRef.current = [{ id: salaId, hijos: [] }];
       });
 
       peer.on("connection", (conn) => {
         conn.on("open", () => {
+          const viewerId = conn.peer;
           setEspectadores((prev) =>
-            prev.includes(conn.peer) ? prev : [...prev, conn.peer]
+            prev.includes(viewerId) ? prev : [...prev, viewerId]
           );
-          if (streamSalidaRef.current) {
-            peer.call(conn.peer, streamSalidaRef.current);
+
+          // Buscar primer nodo con cupo (< MAX_HIJOS_POR_NODO)
+          const padre = arbolRef.current.find(
+            (n) => n.hijos.length < MAX_HIJOS_POR_NODO
+          );
+
+          if (!padre || padre.id === salaId) {
+            // Conectar directo al Emisor
+            if (padre) padre.hijos.push(viewerId);
+            if (!directosRef.current.includes(viewerId)) {
+              directosRef.current.push(viewerId);
+            }
+            if (streamSalidaRef.current) {
+              const call = peer.call(viewerId, streamSalidaRef.current);
+              limitarBitrate(call);
+            }
+          } else {
+            // Redirigir al Nodo Relay (árbol P2P para no saturar al Emisor)
+            padre.hijos.push(viewerId);
+            conn.send({ type: "relay", parentId: padre.id });
+          }
+
+          // Registrar al nuevo espectador como posible Relay para futuros dispositivos
+          if (!arbolRef.current.some((n) => n.id === viewerId)) {
+            arbolRef.current.push({ id: viewerId, hijos: [] });
           }
         });
         conn.on("close", () => {
-          setEspectadores((prev) => prev.filter((id) => id !== conn.peer));
+          const viewerId = conn.peer;
+          setEspectadores((prev) => prev.filter((id) => id !== viewerId));
+          directosRef.current = directosRef.current.filter((id) => id !== viewerId);
+          arbolRef.current = arbolRef.current
+            .filter((n) => n.id !== viewerId)
+            .map((n) => ({
+              ...n,
+              hijos: n.hijos.filter((h) => h !== viewerId),
+            }));
         });
       });
 
@@ -93,6 +136,26 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, [salaId]);
+
+  const limitarBitrate = (call: ReturnType<Peer["call"]>) => {
+    const pc = call?.peerConnection;
+    if (!pc) return;
+    pc.addEventListener("connectionstatechange", () => {
+      if (pc.connectionState === "connected") {
+        pc.getSenders().forEach((sender) => {
+          if (sender.track?.kind === "video") {
+            const params = sender.getParameters();
+            if (!params.encodings || params.encodings.length === 0) {
+              params.encodings = [{}];
+            }
+            params.encodings[0].maxBitrate = MAX_BITRATE_BPS;
+            params.degradationPreference = "maintain-framerate";
+            sender.setParameters(params).catch(() => {});
+          }
+        });
+      }
+    });
+  };
 
   // Mezclar video del origen + audio del origen + micrófono opcional
   const actualizarStreamSalida = (baseStream: MediaStream) => {
@@ -129,10 +192,11 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
       videoPreviewRef.current.srcObject = combinado;
     }
 
-    // Enviar a todos los espectadores ya conectados
+    // Enviar solo a los nodos directos (ellos retransmiten al resto en árbol)
     if (peerRef.current) {
-      espectadores.forEach((viewerId) => {
-        peerRef.current?.call(viewerId, combinado);
+      directosRef.current.forEach((viewerId) => {
+        const call = peerRef.current?.call(viewerId, combinado);
+        if (call) limitarBitrate(call);
       });
     }
   };

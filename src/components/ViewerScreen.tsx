@@ -17,6 +17,8 @@ export default function ViewerScreen({
   const [rotado, setRotado] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const hijosPendientesRef = useRef<string[]>([]);
 
   useEffect(() => {
     let mounted = true;
@@ -29,11 +31,30 @@ export default function ViewerScreen({
         conn.on("open", () => {
           setEstado("Conectado · Esperando transmisión del emisor...");
         });
+        conn.on("data", (data: unknown) => {
+          const msg = data as { type?: string; parentId?: string };
+          if (msg?.type === "relay" && msg.parentId) {
+            setEstado(`Conectado vía nodo optimizado (${msg.parentId.slice(-4)})`);
+            peer.connect(msg.parentId);
+          }
+        });
+      });
+
+      // Si otros espectadores se conectan a este dispositivo como Nodo Relay
+      peer.on("connection", (childConn) => {
+        childConn.on("open", () => {
+          if (streamRef.current) {
+            peer.call(childConn.peer, streamRef.current);
+          } else {
+            hijosPendientesRef.current.push(childConn.peer);
+          }
+        });
       });
 
       peer.on("call", (call) => {
         call.answer();
         call.on("stream", (remoteStream) => {
+          streamRef.current = remoteStream;
           setEstado("En vivo");
           setEnVivo(true);
           if (videoRef.current) {
@@ -42,6 +63,11 @@ export default function ViewerScreen({
               setNecesitaToque(true);
             });
           }
+          // Reenviar a hijos que estaban esperando el stream
+          hijosPendientesRef.current.forEach((childId) => {
+            peer.call(childId, remoteStream);
+          });
+          hijosPendientesRef.current = [];
         });
       });
 
