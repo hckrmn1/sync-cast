@@ -2,11 +2,16 @@ package com.hckrmn.sycast;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.PermissionRequest;
@@ -15,26 +20,76 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.Random;
 
 public class MainActivity extends Activity {
 
     private static final String APP_URL = "https://sycast.vercel.app/";
     private static final int FILE_CHOOSER_REQ = 1001;
     private static final int PERM_REQ = 1002;
+    private static final int SCREEN_CAPTURE_REQ = 1003;
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
 
+    private Button btnCastNative;
+    private TextView txtSalaActiva;
+    private boolean transmitiendoPantalla = false;
+    private String codigoSalaNativa = "";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        FrameLayout root = new FrameLayout(this);
+
         webView = new WebView(this);
-        setContentView(webView);
+        root.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // Barra flotante nativa para transmitir pantalla / juegos en 2do plano
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(24, 16, 24, 16);
+
+        txtSalaActiva = new TextView(this);
+        txtSalaActiva.setTextColor(Color.parseColor("#10B981"));
+        txtSalaActiva.setTextSize(12);
+        txtSalaActiva.setVisibility(View.GONE);
+        txtSalaActiva.setPadding(0, 0, 16, 0);
+
+        btnCastNative = new Button(this);
+        btnCastNative.setText("Transmitir Pantalla / App (2do Plano)");
+        btnCastNative.setTextSize(11);
+        btnCastNative.setTextColor(Color.parseColor("#09090B"));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#10B981"));
+        bg.setCornerRadius(40);
+        btnCastNative.setBackground(bg);
+        btnCastNative.setPadding(28, 12, 28, 12);
+        btnCastNative.setOnClickListener(v -> toggleScreenCast());
+
+        topBar.addView(txtSalaActiva);
+        topBar.addView(btnCastNative);
+
+        FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        barParams.setMargins(16, 24, 16, 0);
+        root.addView(topBar, barParams);
+
+        setContentView(root);
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -96,6 +151,33 @@ public class MainActivity extends Activity {
         webView.loadUrl(APP_URL);
     }
 
+    private void toggleScreenCast() {
+        if (transmitiendoPantalla) {
+            stopService(new Intent(this, ScreenCastService.class));
+            transmitiendoPantalla = false;
+            txtSalaActiva.setVisibility(View.GONE);
+            btnCastNative.setText("Transmitir Pantalla / App (2do Plano)");
+            GradientDrawable bg = (GradientDrawable) btnCastNative.getBackground();
+            bg.setColor(Color.parseColor("#10B981"));
+        } else {
+            MediaProjectionManager mpm = (MediaProjectionManager)
+                    getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            if (mpm != null) {
+                startActivityForResult(mpm.createScreenCaptureIntent(), SCREEN_CAPTURE_REQ);
+            }
+        }
+    }
+
+    private String generarCodigoCorto() {
+        String chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        Random r = new Random();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 4; i++) {
+            sb.append(chars.charAt(r.nextInt(chars.length())));
+        }
+        return sb.toString();
+    }
+
     private void iniciarServicioSegundoPlano() {
         Intent svc = new Intent(this, CastKeepAliveService.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -123,7 +205,26 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        if (requestCode == FILE_CHOOSER_REQ && filePathCallback != null) {
+        if (requestCode == SCREEN_CAPTURE_REQ && resultCode == RESULT_OK && data != null) {
+            codigoSalaNativa = generarCodigoCorto();
+            Intent svc = new Intent(this, ScreenCastService.class);
+            svc.putExtra(ScreenCastService.EXTRA_ROOM_CODE, codigoSalaNativa);
+            svc.putExtra(ScreenCastService.EXTRA_RESULT_CODE, resultCode);
+            svc.putExtra(ScreenCastService.EXTRA_RESULT_DATA, data);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc);
+            } else {
+                startService(svc);
+            }
+
+            transmitiendoPantalla = true;
+            txtSalaActiva.setText("EN VIVO · Sala: " + codigoSalaNativa);
+            txtSalaActiva.setVisibility(View.VISIBLE);
+            btnCastNative.setText("Detener (" + codigoSalaNativa + ")");
+            GradientDrawable bg = (GradientDrawable) btnCastNative.getBackground();
+            bg.setColor(Color.parseColor("#EF4444"));
+        } else if (requestCode == FILE_CHOOSER_REQ && filePathCallback != null) {
             Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
@@ -135,7 +236,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        // No pausar webView para mantener audio/conexión activa al cambiar de app
         if (webView != null) {
             webView.resumeTimers();
         }
@@ -144,6 +244,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         stopService(new Intent(this, CastKeepAliveService.class));
+        stopService(new Intent(this, ScreenCastService.class));
         super.onDestroy();
     }
 
