@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Maximize2, RotateCw, Volume2, VolumeX, Wifi } from "lucide-react";
+import {
+  Expand,
+  Maximize2,
+  Minimize2,
+  RotateCw,
+  Volume2,
+  VolumeX,
+  Wifi,
+} from "lucide-react";
 
 export default function ViewerScreen({
   salaId,
@@ -14,7 +22,13 @@ export default function ViewerScreen({
   const [silenciado, setSilenciado] = useState(false);
   const [necesitaToque, setNecesitaToque] = useState(false);
   const [enVivo, setEnVivo] = useState(false);
+
+  // Controles de pantalla expandida / giro / ajuste
+  const [expandido, setExpandido] = useState(false);
   const [rotado, setRotado] = useState(false);
+  const [estirar, setEstirar] = useState(false);
+  const [mostrarControles, setMostrarControles] = useState(true);
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -34,13 +48,15 @@ export default function ViewerScreen({
         conn.on("data", (data: unknown) => {
           const msg = data as { type?: string; parentId?: string };
           if (msg?.type === "relay" && msg.parentId) {
-            setEstado(`Conectado vía nodo optimizado (${msg.parentId.slice(-4)})`);
+            setEstado(
+              `Conectado vía nodo optimizado (${msg.parentId.slice(-4)})`
+            );
             peer.connect(msg.parentId);
           }
         });
       });
 
-      // Si otros espectadores se conectan a este dispositivo como Nodo Relay
+      // Reenviar stream a hijos en el árbol P2P
       peer.on("connection", (childConn) => {
         childConn.on("open", () => {
           if (streamRef.current) {
@@ -63,7 +79,6 @@ export default function ViewerScreen({
               setNecesitaToque(true);
             });
           }
-          // Reenviar a hijos que estaban esperando el stream
           hijosPendientesRef.current.forEach((childId) => {
             peer.call(childId, remoteStream);
           });
@@ -85,33 +100,45 @@ export default function ViewerScreen({
     };
   }, [salaId]);
 
-  const toggleFullscreen = async () => {
+  const abrirExpandido = async () => {
+    setExpandido(true);
+    setMostrarControles(true);
     const el = containerRef.current;
-    const vid = videoRef.current as
-      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
-      | null;
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-        return;
-      }
-      if (el?.requestFullscreen) {
+      if (el?.requestFullscreen && !document.fullscreenElement) {
         await el.requestFullscreen();
-        const orient = screen.orientation as ScreenOrientation & {
-          lock?: (o: string) => Promise<void>;
-        };
-        orient?.lock?.("landscape").catch(() => {});
-      } else if (vid?.webkitEnterFullscreen) {
-        vid.webkitEnterFullscreen();
       }
     } catch {
-      vid?.webkitEnterFullscreen?.();
+      // En iOS o navegadores sin Fullscreen API, fixed inset-0 ya llena toda la pantalla
     }
   };
 
+  const cerrarExpandido = async () => {
+    setExpandido(false);
+    setRotado(false);
+    setEstirar(false);
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignorar
+    }
+  };
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement && expandido) {
+        // Mantiene expandido o permite salir con el botón cerrar
+      }
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, [expandido]);
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <button
             onClick={onVolver}
@@ -130,7 +157,6 @@ export default function ViewerScreen({
           <button
             onClick={() => setSilenciado(!silenciado)}
             className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold hover:bg-zinc-800"
-            title={silenciado ? "Activar sonido" : "Silenciar"}
           >
             {silenciado ? (
               <>
@@ -144,45 +170,105 @@ export default function ViewerScreen({
               </>
             )}
           </button>
+
           <button
-            onClick={() => setRotado(!rotado)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition ${
-              rotado
-                ? "border-emerald-500 bg-emerald-500/20 text-emerald-300"
-                : "border-zinc-700 bg-zinc-900 hover:bg-zinc-800"
-            }`}
-            title="Girar pantalla 90° en celular"
-          >
-            <RotateCw className="h-4 w-4" />
-            <span>Girar</span>
-          </button>
-          <button
-            onClick={toggleFullscreen}
-            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold hover:bg-zinc-800"
-            title="Pantalla completa"
+            onClick={abrirExpandido}
+            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
           >
             <Maximize2 className="h-4 w-4" />
-            <span className="hidden sm:inline">Pantalla completa</span>
+            <span>Pantalla completa</span>
           </button>
         </div>
       </div>
 
+      {/* Contenedor del video (Normal o Expandido a toda la pantalla) */}
       <div
         ref={containerRef}
-        className="relative flex items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl"
+        onClick={() => {
+          if (expandido) setMostrarControles((v) => !v);
+        }}
+        className={
+          expandido
+            ? "fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black"
+            : "relative flex items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl"
+        }
       >
         <video
           ref={videoRef}
           autoPlay
           playsInline
-          controls
+          controls={!expandido}
           muted={silenciado}
-          className={`object-contain transition-transform duration-300 ${
-            rotado
-              ? "h-[85vw] w-[80vh] max-w-none rotate-90"
-              : "w-full max-h-[82vh]"
-          }`}
+          className={
+            expandido
+              ? rotado
+                ? `max-w-none rotate-90 transition-all duration-300 ${
+                    estirar ? "object-cover" : "object-contain"
+                  }`
+                : `h-full w-full transition-all duration-300 ${
+                    estirar ? "object-cover" : "object-contain"
+                  }`
+              : "w-full max-h-[80vh] object-contain"
+          }
+          style={
+            expandido && rotado
+              ? { width: "100dvh", height: "100vw" }
+              : undefined
+          }
         />
+
+        {/* Controles flotantes al tocar la pantalla en modo Expandido */}
+        {expandido && mostrarControles && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-zinc-950/85 px-4 py-2.5 shadow-2xl backdrop-blur-md"
+          >
+            <button
+              onClick={() => setSilenciado(!silenciado)}
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
+            >
+              {silenciado ? (
+                <VolumeX className="h-4 w-4 text-rose-400" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-emerald-400" />
+              )}
+              <span>{silenciado ? "Audio" : "Mute"}</span>
+            </button>
+
+            <button
+              onClick={() => setRotado((r) => !r)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                rotado
+                  ? "bg-emerald-500 text-zinc-950"
+                  : "text-white hover:bg-white/10"
+              }`}
+            >
+              <RotateCw className="h-4 w-4" />
+              <span>Girar</span>
+            </button>
+
+            <button
+              onClick={() => setEstirar((s) => !s)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                estirar
+                  ? "bg-sky-500 text-zinc-950"
+                  : "text-white hover:bg-white/10"
+              }`}
+            >
+              <Expand className="h-4 w-4" />
+              <span>{estirar ? "Original" : "Estirar"}</span>
+            </button>
+
+            <button
+              onClick={cerrarExpandido}
+              className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+            >
+              <Minimize2 className="h-4 w-4" />
+              <span>Salir</span>
+            </button>
+          </div>
+        )}
+
         {!enVivo && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/85 p-6 text-center">
             <Wifi className="h-9 w-9 animate-pulse text-emerald-400" />
@@ -193,10 +279,12 @@ export default function ViewerScreen({
             </p>
           </div>
         )}
+
         {necesitaToque && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/70 p-4">
+          <div className="absolute inset-0 flex items-center justify-center bg-black/75 p-4">
             <button
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 videoRef.current?.play();
                 setNecesitaToque(false);
               }}
