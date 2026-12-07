@@ -140,6 +140,13 @@ export default function ViewerScreen({
     };
   }, [salaId]);
 
+  useEffect(() => {
+    if (!expandido || !mostrarControles) return;
+    const timer = setTimeout(() => {
+      setMostrarControles(false);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [expandido, mostrarControles, rotado, estirar, silenciado, zoom]);
   const abrirExpandido = async () => {
     setExpandido(true);
     setMostrarControles(true);
@@ -389,9 +396,9 @@ export default function ViewerScreen({
             className={
               expandido
                 ? rotado
-                  ? `max-w-none rotate-90 transition-all duration-300 ${estirar ? "object-cover" : "object-contain"
+                  ? `max-w-none rotate-90 transition-all duration-300 ${estirar ? "object-fill" : "object-contain"
                   }`
-                  : `h-full w-full transition-all duration-300 ${estirar ? "object-cover" : "object-contain"
+                  : `h-full w-full transition-all duration-300 ${estirar ? "object-fill" : "object-contain"
                   }`
                 : "w-full max-h-[80vh] object-contain"
             }

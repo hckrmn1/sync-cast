@@ -425,23 +425,26 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
             <Users className="h-3.5 w-3.5 text-emerald-400" />
             {espectadores.length}
           </div>
-          <button
-            onClick={toggleMic}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-              micActivo
-                ? "bg-rose-600 text-white"
-                : "border border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
-            }`}
-          >
-            {micActivo ? (
-              <Mic className="h-3.5 w-3.5" />
-            ) : (
-              <MicOff className="h-3.5 w-3.5" />
-            )}
-            <span className="hidden sm:inline">
-              {micActivo ? t.micOn : t.micOff}
-            </span>
-          </button>
+          {fuente !== "nativo" && (
+            <button
+              onClick={toggleMic}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                micActivo
+                  ? "bg-rose-600 text-white"
+                  : "border border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+              }`}
+              title="Agrega tu voz sobre la transmisión (el audio del video/película va aparte)"
+            >
+              {micActivo ? (
+                <Mic className="h-3.5 w-3.5" />
+              ) : (
+                <MicOff className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {micActivo ? "Voz (Mic): ON" : "Voz (Mic): OFF"}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -497,12 +500,14 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
                 }
               >
                 {fuente === "nativo"
-                  ? "Captura nativa Android activa"
+                  ? "Captura nativa Android activa (Video + Micrófono)"
+                  : micActivo && tieneAudioOrigen
+                  ? "Sonido: Video del origen + Tu voz (Mic) ACTIVOS"
                   : micActivo
-                  ? "Micrófono ON"
+                  ? "Sonido: Solo tu voz (Mic) ACTIVA"
                   : tieneAudioOrigen
-                  ? "Audio del origen ACTIVO"
-                  : "Sin audio (marca 'Compartir audio' en Chrome/Edge)"}
+                  ? "Sonido: Audio del origen ACTIVO"
+                  : "Sin audio: marca 'Compartir audio' en Chrome/Edge"}
               </span>
 
               <button
