@@ -198,6 +198,11 @@ export default function ViewerScreen({
           autoPlay
           playsInline
           controls={!expandido}
+          controlsList="nofullscreen nodownload"
+          disablePictureInPicture
+          onDoubleClick={() => {
+            if (!expandido) abrirExpandido();
+          }}
           muted={silenciado}
           className={
             expandido
