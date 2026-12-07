@@ -9,6 +9,9 @@ import {
   Volume2,
   VolumeX,
   Wifi,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
 } from "lucide-react";
 
 export default function ViewerScreen({
@@ -23,16 +26,39 @@ export default function ViewerScreen({
   const [necesitaToque, setNecesitaToque] = useState(false);
   const [enVivo, setEnVivo] = useState(false);
 
-  // Controles de pantalla expandida / giro / ajuste
+  // Controles de pantalla expandida / giro / ajuste / zoom y pan
   const [expandido, setExpandido] = useState(false);
   const [rotado, setRotado] = useState(false);
   const [estirar, setEstirar] = useState(false);
   const [mostrarControles, setMostrarControles] = useState(true);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const hijosPendientesRef = useRef<string[]>([]);
+
+  // Refs para gestos táctiles y mouse
+  const dragRef = useRef<{
+    activo: boolean;
+    movido: boolean;
+    startX: number;
+    startY: number;
+    origPanX: number;
+    origPanY: number;
+    pinchDist: number | null;
+    origZoom: number;
+  }>({
+    activo: false,
+    movido: false,
+    startX: 0,
+    startY: 0,
+    origPanX: 0,
+    origPanY: 0,
+    pinchDist: null,
+    origZoom: 1,
+  });
 
   useEffect(() => {
     let mounted = true;
@@ -56,7 +82,6 @@ export default function ViewerScreen({
         });
       });
 
-      // Reenviar stream a hijos en el árbol P2P
       peer.on("connection", (childConn) => {
         childConn.on("open", () => {
           if (streamRef.current) {
@@ -109,14 +134,20 @@ export default function ViewerScreen({
         await el.requestFullscreen();
       }
     } catch {
-      // En iOS o navegadores sin Fullscreen API, fixed inset-0 ya llena toda la pantalla
+      // Ignorar si no soporta Fullscreen API (iOS)
     }
+  };
+
+  const resetVista = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
   };
 
   const cerrarExpandido = async () => {
     setExpandido(false);
     setRotado(false);
     setEstirar(false);
+    resetVista();
     try {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
@@ -126,15 +157,100 @@ export default function ViewerScreen({
     }
   };
 
-  useEffect(() => {
-    const onFsChange = () => {
-      if (!document.fullscreenElement && expandido) {
-        // Mantiene expandido o permite salir con el botón cerrar
+  // Gestos táctiles: 1 dedo mover, 2 dedos pellizco (zoom)
+  const distanciaToques = (t1: React.Touch, t2: React.Touch) =>
+    Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (!expandido) return;
+    if (e.touches.length === 2) {
+      dragRef.current.pinchDist = distanciaToques(e.touches[0], e.touches[1]);
+      dragRef.current.origZoom = zoom;
+      dragRef.current.movido = true;
+    } else if (e.touches.length === 1) {
+      dragRef.current.activo = true;
+      dragRef.current.movido = false;
+      dragRef.current.startX = e.touches[0].clientX;
+      dragRef.current.startY = e.touches[0].clientY;
+      dragRef.current.origPanX = pan.x;
+      dragRef.current.origPanY = pan.y;
+    }
+  };
+
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (!expandido) return;
+    if (e.touches.length === 2 && dragRef.current.pinchDist) {
+      const dist = distanciaToques(e.touches[0], e.touches[1]);
+      const nuevoZoom = Math.min(
+        4,
+        Math.max(1, dragRef.current.origZoom * (dist / dragRef.current.pinchDist))
+      );
+      setZoom(nuevoZoom);
+      if (nuevoZoom === 1) setPan({ x: 0, y: 0 });
+      dragRef.current.movido = true;
+    } else if (e.touches.length === 1 && dragRef.current.activo) {
+      const dx = e.touches[0].clientX - dragRef.current.startX;
+      const dy = e.touches[0].clientY - dragRef.current.startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+        dragRef.current.movido = true;
+        setPan({
+          x: dragRef.current.origPanX + dx,
+          y: dragRef.current.origPanY + dy,
+        });
       }
-    };
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, [expandido]);
+    }
+  };
+
+  const onTouchEnd = () => {
+    if (!expandido) return;
+    if (!dragRef.current.movido) {
+      setMostrarControles((v) => !v);
+    }
+    dragRef.current.activo = false;
+    dragRef.current.pinchDist = null;
+  };
+
+  // Gestos con mouse (PC)
+  const onMouseDown = (e: React.MouseEvent) => {
+    if (!expandido) return;
+    dragRef.current.activo = true;
+    dragRef.current.movido = false;
+    dragRef.current.startX = e.clientX;
+    dragRef.current.startY = e.clientY;
+    dragRef.current.origPanX = pan.x;
+    dragRef.current.origPanY = pan.y;
+  };
+
+  const onMouseMove = (e: React.MouseEvent) => {
+    if (!expandido || !dragRef.current.activo) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      dragRef.current.movido = true;
+      setPan({
+        x: dragRef.current.origPanX + dx,
+        y: dragRef.current.origPanY + dy,
+      });
+    }
+  };
+
+  const onMouseUp = () => {
+    if (!expandido) return;
+    if (dragRef.current.activo && !dragRef.current.movido) {
+      setMostrarControles((v) => !v);
+    }
+    dragRef.current.activo = false;
+  };
+
+  const onWheel = (e: React.WheelEvent) => {
+    if (!expandido) return;
+    const delta = e.deltaY < 0 ? 0.2 : -0.2;
+    setZoom((z) => {
+      const next = Math.min(4, Math.max(1, Number((z + delta).toFixed(2))));
+      if (next === 1) setPan({ x: 0, y: 0 });
+      return next;
+    });
+  };
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -181,56 +297,78 @@ export default function ViewerScreen({
         </div>
       </div>
 
-      {/* Contenedor del video (Normal o Expandido a toda la pantalla) */}
+      {/* Contenedor del video (Normal o Expandido con Zoom & Pan) */}
       <div
         ref={containerRef}
-        onClick={() => {
-          if (expandido) setMostrarControles((v) => !v);
-        }}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onMouseDown={onMouseDown}
+        onMouseMove={onMouseMove}
+        onMouseUp={onMouseUp}
+        onWheel={onWheel}
         className={
           expandido
-            ? "fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black"
+            ? "fixed inset-0 z-50 flex touch-none select-none items-center justify-center overflow-hidden bg-black cursor-grab active:cursor-grabbing"
             : "relative flex items-center justify-center overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl"
         }
       >
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          controls={!expandido}
-          controlsList="nofullscreen nodownload"
-          disablePictureInPicture
-          onDoubleClick={() => {
-            if (!expandido) abrirExpandido();
-          }}
-          muted={silenciado}
-          className={
-            expandido
-              ? rotado
-                ? `max-w-none rotate-90 transition-all duration-300 ${
-                    estirar ? "object-cover" : "object-contain"
-                  }`
-                : `h-full w-full transition-all duration-300 ${
-                    estirar ? "object-cover" : "object-contain"
-                  }`
-              : "w-full max-h-[80vh] object-contain"
-          }
+        <div
+          className="flex h-full w-full items-center justify-center"
           style={
-            expandido && rotado
-              ? { width: "100dvh", height: "100vw" }
+            expandido
+              ? {
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                  transition: dragRef.current.activo
+                    ? "none"
+                    : "transform 0.15s ease-out",
+                }
               : undefined
           }
-        />
+        >
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            controls={!expandido}
+            controlsList="nofullscreen nodownload"
+            disablePictureInPicture
+            onDoubleClick={() => {
+              if (!expandido) abrirExpandido();
+            }}
+            muted={silenciado}
+            className={
+              expandido
+                ? rotado
+                  ? `max-w-none rotate-90 transition-all duration-300 ${
+                      estirar ? "object-cover" : "object-contain"
+                    }`
+                  : `h-full w-full transition-all duration-300 ${
+                      estirar ? "object-cover" : "object-contain"
+                    }`
+                : "w-full max-h-[80vh] object-contain"
+            }
+            style={
+              expandido && rotado
+                ? { width: "100dvh", height: "100vw" }
+                : undefined
+            }
+          />
+        </div>
 
         {/* Controles flotantes al tocar la pantalla en modo Expandido */}
         {expandido && mostrarControles && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-zinc-950/85 px-4 py-2.5 shadow-2xl backdrop-blur-md"
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchEnd={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onMouseUp={(e) => e.stopPropagation()}
+            className="absolute bottom-5 left-1/2 z-10 flex max-w-[95vw] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-zinc-950/90 px-3 py-2 shadow-2xl backdrop-blur-md sm:rounded-full"
           >
             <button
               onClick={() => setSilenciado(!silenciado)}
-              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
             >
               {silenciado ? (
                 <VolumeX className="h-4 w-4 text-rose-400" />
@@ -242,7 +380,7 @@ export default function ViewerScreen({
 
             <button
               onClick={() => setRotado((r) => !r)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
                 rotado
                   ? "bg-emerald-500 text-zinc-950"
                   : "text-white hover:bg-white/10"
@@ -254,7 +392,7 @@ export default function ViewerScreen({
 
             <button
               onClick={() => setEstirar((s) => !s)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
                 estirar
                   ? "bg-sky-500 text-zinc-950"
                   : "text-white hover:bg-white/10"
@@ -265,8 +403,41 @@ export default function ViewerScreen({
             </button>
 
             <button
+              onClick={() => setZoom((z) => Math.min(4, Number((z + 0.4).toFixed(2))))}
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
+              title="Acercar zoom"
+            >
+              <ZoomIn className="h-4 w-4" />
+            </button>
+
+            <button
+              onClick={() =>
+                setZoom((z) => {
+                  const next = Math.max(1, Number((z - 0.4).toFixed(2)));
+                  if (next === 1) setPan({ x: 0, y: 0 });
+                  return next;
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
+              title="Alejar zoom"
+            >
+              <ZoomOut className="h-4 w-4" />
+            </button>
+
+            {(zoom > 1 || pan.x !== 0 || pan.y !== 0) && (
+              <button
+                onClick={resetVista}
+                className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/30"
+                title="Centrar y restablecer zoom"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>{zoom.toFixed(1)}x</span>
+              </button>
+            )}
+
+            <button
               onClick={cerrarExpandido}
-              className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+              className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
             >
               <Minimize2 className="h-4 w-4" />
               <span>Salir</span>
