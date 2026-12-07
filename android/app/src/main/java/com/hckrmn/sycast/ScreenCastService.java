@@ -22,6 +22,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.view.Surface;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 import org.webrtc.AudioSource;
@@ -115,9 +116,17 @@ public class ScreenCastService extends Service {
         }
 
         peerId = "synccast-" + roomCode;
-        mostrarNotificacion(roomCode);
-        iniciarWebRTC(resultCode, resultData);
-        heartbeatHandler.postDelayed(this::conectarPeerJS, 600);
+        try {
+            mostrarNotificacion(roomCode);
+            iniciarWebRTC(resultCode, resultData);
+            heartbeatHandler.postDelayed(this::conectarPeerJS, 600);
+        } catch (Throwable t) {
+            new Handler(Looper.getMainLooper()).post(() ->
+                    Toast.makeText(getApplicationContext(),
+                            "Error captura: " + t.getMessage(), Toast.LENGTH_LONG).show()
+            );
+            stopSelf();
+        }
 
         return START_NOT_STICKY;
     }
@@ -189,6 +198,7 @@ public class ScreenCastService extends Service {
         surfaceHelper = SurfaceTextureHelper.create("SyCastCapture", eglBase.getEglBaseContext());
         surfaceHelper.setTextureSize(width, height);
         videoSource = factory.createVideoSource(true);
+        videoSource.getCapturerObserver().onCapturerStarted(true);
         surfaceHelper.startListening(frame -> videoSource.getCapturerObserver().onFrameCaptured(frame));
 
         captureSurface = new Surface(surfaceHelper.getSurfaceTexture());
@@ -212,6 +222,10 @@ public class ScreenCastService extends Service {
 
     private void iniciarCapturaAudioInterno() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || mediaProjection == null) {
+            return;
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             return;
         }
         try {
