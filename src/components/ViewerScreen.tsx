@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Expand,
+  EyeOff,
   Maximize2,
   Minimize2,
   RotateCw,
@@ -38,6 +39,7 @@ export default function ViewerScreen({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const hijosPendientesRef = useRef<string[]>([]);
+  const lastTouchRef = useRef(0);
 
   // Refs para gestos táctiles y mouse
   const dragRef = useRef<{
@@ -203,6 +205,7 @@ export default function ViewerScreen({
 
   const onTouchEnd = () => {
     if (!expandido) return;
+    lastTouchRef.current = Date.now();
     if (!dragRef.current.movido) {
       setMostrarControles((v) => !v);
     }
@@ -236,6 +239,10 @@ export default function ViewerScreen({
 
   const onMouseUp = () => {
     if (!expandido) return;
+    if (Date.now() - lastTouchRef.current < 500) {
+      dragRef.current.activo = false;
+      return;
+    }
     if (dragRef.current.activo && !dragRef.current.movido) {
       setMostrarControles((v) => !v);
     }
@@ -318,11 +325,11 @@ export default function ViewerScreen({
           style={
             expandido
               ? {
-                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-                  transition: dragRef.current.activo
-                    ? "none"
-                    : "transform 0.15s ease-out",
-                }
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transition: dragRef.current.activo
+                  ? "none"
+                  : "transform 0.15s ease-out",
+              }
               : undefined
           }
         >
@@ -340,12 +347,10 @@ export default function ViewerScreen({
             className={
               expandido
                 ? rotado
-                  ? `max-w-none rotate-90 transition-all duration-300 ${
-                      estirar ? "object-cover" : "object-contain"
-                    }`
-                  : `h-full w-full transition-all duration-300 ${
-                      estirar ? "object-cover" : "object-contain"
-                    }`
+                  ? `max-w-none rotate-90 transition-all duration-300 ${estirar ? "object-cover" : "object-contain"
+                  }`
+                  : `h-full w-full transition-all duration-300 ${estirar ? "object-cover" : "object-contain"
+                  }`
                 : "w-full max-h-[80vh] object-contain"
             }
             style={
@@ -380,11 +385,10 @@ export default function ViewerScreen({
 
             <button
               onClick={() => setRotado((r) => !r)}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
-                rotado
-                  ? "bg-emerald-500 text-zinc-950"
-                  : "text-white hover:bg-white/10"
-              }`}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${rotado
+                ? "bg-emerald-500 text-zinc-950"
+                : "text-white hover:bg-white/10"
+                }`}
             >
               <RotateCw className="h-4 w-4" />
               <span>Girar</span>
@@ -392,11 +396,10 @@ export default function ViewerScreen({
 
             <button
               onClick={() => setEstirar((s) => !s)}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
-                estirar
-                  ? "bg-sky-500 text-zinc-950"
-                  : "text-white hover:bg-white/10"
-              }`}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${estirar
+                ? "bg-sky-500 text-zinc-950"
+                : "text-white hover:bg-white/10"
+                }`}
             >
               <Expand className="h-4 w-4" />
               <span>{estirar ? "Original" : "Estirar"}</span>
@@ -434,6 +437,15 @@ export default function ViewerScreen({
                 <span>{zoom.toFixed(1)}x</span>
               </button>
             )}
+
+            <button
+              onClick={() => setMostrarControles(false)}
+              className="inline-flex items-center gap-1 rounded-full border border-white/15 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 hover:bg-white/10"
+              title="Ocultar barra de controles"
+            >
+              <EyeOff className="h-3.5 w-3.5" />
+              <span>Ocultar</span>
+            </button>
 
             <button
               onClick={cerrarExpandido}
