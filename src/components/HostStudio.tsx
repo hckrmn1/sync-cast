@@ -11,23 +11,33 @@ import {
   Mic,
   MicOff,
   MonitorUp,
+  QrCode,
   Radio,
   RefreshCw,
+  Share2,
+  Square,
   Users,
   Copy,
   Check,
+  SlidersHorizontal,
 } from "lucide-react";
 import type Peer from "peerjs";
 import LanguageSelector, { useSyCastLang } from "@/components/LanguageSelector";
 
-type FuenteTipo = "pantalla" | "video" | "slides" | "camara";
+type FuenteTipo = "pantalla" | "video" | "slides" | "camara" | "nativo";
 
 const MAX_HIJOS_POR_NODO = 3;
-const MAX_BITRATE_BPS = 1_200_000; // 1.2 Mbps óptimo para 720p fluido
+const MAX_BITRATE_BPS = 1_200_000;
 
 interface NodoArbol {
   id: string;
   hijos: string[];
+}
+
+interface SyCastBridge {
+  iniciarCapturaNativa?: (roomCode: string) => void;
+  detenerCapturaNativa?: () => void;
+  compartir?: (url: string) => void;
 }
 
 function generarCodigo() {
@@ -49,8 +59,8 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
   const [tieneAudioOrigen, setTieneAudioOrigen] = useState<boolean | null>(null);
   const [camaraTrasera, setCamaraTrasera] = useState(true);
   const [copiado, setCopiado] = useState(false);
+  const [tabActiva, setTabActiva] = useState<"fuente" | "invitar">("fuente");
 
-  // Diapositivas
   const [slides, setSlides] = useState<string[]>([]);
   const [slideIdx, setSlideIdx] = useState(0);
 
@@ -66,22 +76,23 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
   const sourceStreamRef = useRef<MediaStream | null>(null);
 
   const peerIdHost = `synccast-${salaId}`;
-
   const joinUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/${salaId}`
-      : "";
+    typeof window !== "undefined" ? `${window.location.origin}/${salaId}` : "";
 
-  // Inicializar PeerJS como Host
-  useEffect(() => {
+  const getBridge = (): SyCastBridge | undefined =>
+    (window as unknown as { SyCastAndroid?: SyCastBridge }).SyCastAndroid;
+
+  // Inicializar PeerJS (excepto cuando la APK nativa toma el control de la sala)
+  const iniciarPeerWeb = () => {
     let mounted = true;
     import("peerjs").then(({ default: PeerClass }) => {
       if (!mounted) return;
+      peerRef.current?.destroy();
       const peer = new PeerClass(peerIdHost);
       peerRef.current = peer;
 
       peer.on("open", () => {
-        setEstadoPeer("Sala activa · Modo Árbol P2P (hasta 30+ dispositivos)");
+        setEstadoPeer("Sala activa · Modo Árbol P2P");
         arbolRef.current = [{ id: peerIdHost, hijos: [] }];
       });
 
@@ -92,13 +103,11 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
             prev.includes(viewerId) ? prev : [...prev, viewerId]
           );
 
-          // Buscar primer nodo con cupo (< MAX_HIJOS_POR_NODO)
           const padre = arbolRef.current.find(
             (n) => n.hijos.length < MAX_HIJOS_POR_NODO
           );
 
           if (!padre || padre.id === peerIdHost) {
-            // Conectar directo al Emisor
             if (padre) padre.hijos.push(viewerId);
             if (!directosRef.current.includes(viewerId)) {
               directosRef.current.push(viewerId);
@@ -108,12 +117,10 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
               limitarBitrate(call);
             }
           } else {
-            // Redirigir al Nodo Relay (árbol P2P para no saturar al Emisor)
             padre.hijos.push(viewerId);
             conn.send({ type: "relay", parentId: padre.id });
           }
 
-          // Registrar al nuevo espectador como posible Relay para futuros dispositivos
           if (!arbolRef.current.some((n) => n.id === viewerId)) {
             arbolRef.current.push({ id: viewerId, hijos: [] });
           }
@@ -121,7 +128,9 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
         conn.on("close", () => {
           const viewerId = conn.peer;
           setEspectadores((prev) => prev.filter((id) => id !== viewerId));
-          directosRef.current = directosRef.current.filter((id) => id !== viewerId);
+          directosRef.current = directosRef.current.filter(
+            (id) => id !== viewerId
+          );
           arbolRef.current = arbolRef.current
             .filter((n) => n.id !== viewerId)
             .map((n) => ({
@@ -138,10 +147,29 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
 
     return () => {
       mounted = false;
+    };
+  };
+
+  useEffect(() => {
+    const cleanup = iniciarPeerWeb();
+
+    const onNativeStarted = () => {
+      // Ceder el ID de sala al servicio nativo ScreenCastService
+      peerRef.current?.destroy();
+      peerRef.current = null;
+      setFuente("nativo");
+      setEstadoPeer("Transmitiendo pantalla nativa en 2do plano");
+    };
+
+    window.addEventListener("sycast-native-started", onNativeStarted);
+    return () => {
+      cleanup();
+      window.removeEventListener("sycast-native-started", onNativeStarted);
       peerRef.current?.destroy();
       streamSalidaRef.current?.getTracks().forEach((t) => t.stop());
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peerIdHost]);
 
   const limitarBitrate = (call: ReturnType<Peer["call"]>) => {
@@ -164,7 +192,6 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
     });
   };
 
-  // Mezclar video del origen + audio del origen + micrófono opcional
   const actualizarStreamSalida = (baseStream: MediaStream) => {
     sourceStreamRef.current = baseStream;
     setTieneAudioOrigen(baseStream.getAudioTracks().length > 0);
@@ -199,13 +226,26 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
       videoPreviewRef.current.srcObject = combinado;
     }
 
-    // Enviar solo a los nodos directos (ellos retransmiten al resto en árbol)
     if (peerRef.current) {
       directosRef.current.forEach((viewerId) => {
         const call = peerRef.current?.call(viewerId, combinado);
         if (call) limitarBitrate(call);
       });
     }
+  };
+
+  const detenerTransmision = () => {
+    if (fuente === "nativo") {
+      getBridge()?.detenerCapturaNativa?.();
+      iniciarPeerWeb();
+    }
+    sourceStreamRef.current?.getTracks().forEach((t) => t.stop());
+    streamSalidaRef.current?.getTracks().forEach((t) => t.stop());
+    sourceStreamRef.current = null;
+    streamSalidaRef.current = null;
+    if (videoPreviewRef.current) videoPreviewRef.current.srcObject = null;
+    setFuente(null);
+    setTieneAudioOrigen(null);
   };
 
   const toggleMic = async () => {
@@ -230,7 +270,6 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
     }
   };
 
-  // 4. Cámara en Vivo (Live Cam móvil / webcam)
   const iniciarCamara = async (usarTrasera = camaraTrasera) => {
     try {
       sourceStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -246,22 +285,15 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
     }
   };
 
-  // 1. Compartir Pantalla / App
   const iniciarPantalla = async () => {
-    const bridge = (
-      window as unknown as {
-        SyCastAndroid?: { iniciarCapturaNativa?: () => void };
-      }
-    ).SyCastAndroid;
+    const bridge = getBridge();
     if (bridge?.iniciarCapturaNativa) {
-      bridge.iniciarCapturaNativa();
+      bridge.iniciarCapturaNativa(salaId);
       return;
     }
 
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      alert(
-        "Tu navegador no soporta compartir pantalla. Usa Chrome/Edge en PC o el botón verde superior en la APK Android."
-      );
+      alert("Tu navegador no soporta compartir pantalla.");
       return;
     }
 
@@ -273,7 +305,6 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
       setFuente("pantalla");
       actualizarStreamSalida(stream);
     } catch {
-      // Reintentar solo video si el navegador/sistema bloquea audio de pantalla
       try {
         const streamSoloVideo = await navigator.mediaDevices.getDisplayMedia({
           video: true,
@@ -282,13 +313,13 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
         setFuente("pantalla");
         actualizarStreamSalida(streamSoloVideo);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Permiso denegado o cancelado";
+        const msg =
+          err instanceof Error ? err.message : "Permiso denegado o cancelado";
         alert(`No se pudo iniciar la captura de pantalla (${msg}).`);
       }
     }
   };
 
-  // 2. Transmitir Video / Película local
   const handleVideoLocal = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !videoArchivoRef.current) return;
@@ -307,7 +338,6 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
     };
   };
 
-  // 3. Diapositivas / Imágenes
   const handleSlides = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -349,9 +379,31 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
     setTimeout(() => setCopiado(false), 2000);
   };
 
+  const compartirEnlace = async () => {
+    const bridge = getBridge();
+    if (bridge?.compartir) {
+      bridge.compartir(joinUrl);
+      return;
+    }
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `SyCast · Sala ${salaId}`,
+          text: `Únete a mi transmisión en vivo en SyCast:`,
+          url: joinUrl,
+        });
+        return;
+      } catch {
+        // Fallback a copiar
+      }
+    }
+    copiarEnlace();
+  };
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <div className="mx-auto max-w-6xl px-4 py-4 sm:py-6">
+      {/* Cabecera compacta */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <button
             onClick={onVolver}
@@ -359,201 +411,275 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
           >
             {t.backHome}
           </button>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold">
-            <Radio className="h-5 w-5 text-emerald-400" />
-            {t.studioTitle}
+          <h1 className="flex items-center gap-2 text-lg font-bold sm:text-xl">
+            <Radio className="h-4 w-4 text-emerald-400" />
+            {t.studioTitle} ·{" "}
+            <span className="font-mono text-emerald-400">{salaId}</span>
           </h1>
-          <p className="text-xs text-zinc-400">{estadoPeer}</p>
+          <p className="text-[11px] text-zinc-400">{estadoPeer}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <LanguageSelector lang={lang} onChange={changeLang} />
-          {fuente && (
-            <div
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${
-                tieneAudioOrigen || micActivo
-                  ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-                  : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-              }`}
-            >
-              {micActivo
-                ? "Audio: Micrófono ON (hablando en vivo)"
-                : tieneAudioOrigen
-                ? "Audio: Sonido del origen ACTIVO"
-                : "Sin audio: marca 'Compartir audio' en Chrome/Edge"}
-            </div>
-          )}
-          <div className="flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-semibold">
-            <Users className="h-4 w-4 text-emerald-400" />
-            {espectadores.length} {t.connected}
+          <div className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-semibold">
+            <Users className="h-3.5 w-3.5 text-emerald-400" />
+            {espectadores.length}
           </div>
           <button
             onClick={toggleMic}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
               micActivo
                 ? "bg-rose-600 text-white"
                 : "border border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
             }`}
           >
-            {micActivo ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
-            {micActivo ? t.micOn : t.micOff}
+            {micActivo ? (
+              <Mic className="h-3.5 w-3.5" />
+            ) : (
+              <MicOff className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden sm:inline">
+              {micActivo ? t.micOn : t.micOff}
+            </span>
           </button>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Panel izquierdo: Código QR y Controles de Fuente */}
-        <div className="space-y-6 lg:col-span-4">
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-5 text-center">
-            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              {t.roomCode}
-            </p>
-            <p className="mt-1 font-mono text-3xl font-bold tracking-widest text-emerald-400">
-              {salaId}
-            </p>
-            {joinUrl && (
-              <div className="mx-auto mt-4 inline-block rounded-xl bg-white p-3">
-                <QRCodeSVG value={joinUrl} size={150} />
-              </div>
-            )}
-            <button
-              onClick={copiarEnlace}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 py-2 text-xs font-semibold hover:bg-zinc-800"
-            >
-              {copiado ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" /> {t.copied}
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" /> {t.copyLink}
-                </>
-              )}
-            </button>
-          </div>
+      {/* PANTALLA DE TRANSMISIÓN SIEMPRE ARRIBA Y FIJA AL DESLIZAR */}
+      <div className="sticky top-2 z-20 mb-5 overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl">
+        <div className="relative">
+          <video
+            ref={videoPreviewRef}
+            autoPlay
+            muted
+            playsInline
+            className="w-full max-h-[38vh] sm:max-h-[48vh] object-contain"
+          />
 
-          <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              {t.whatToStream}
-            </p>
-
-            <button
-              onClick={iniciarPantalla}
-              className="flex w-full items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-left text-sm font-medium hover:border-emerald-500"
-            >
-              <MonitorUp className="h-5 w-5 text-emerald-400" />
-              <div>
-                <p>{t.srcScreen}</p>
-                <p className="text-[11px] text-zinc-400">{t.srcScreenDesc}</p>
-              </div>
-            </button>
-
-            <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-left text-sm font-medium hover:border-emerald-500">
-              <Film className="h-5 w-5 text-amber-400" />
-              <div>
-                <p>{t.srcVideo}</p>
-                <p className="text-[11px] text-zinc-400">{t.srcVideoDesc}</p>
-              </div>
-              <input
-                type="file"
-                accept="video/*"
-                onChange={handleVideoLocal}
-                className="hidden"
-              />
-            </label>
-
-            <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-left text-sm font-medium hover:border-emerald-500">
-              <ImageIcon className="h-5 w-5 text-sky-400" />
-              <div>
-                <p>{t.srcSlides}</p>
-                <p className="text-[11px] text-zinc-400">{t.srcSlidesDesc}</p>
-              </div>
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={handleSlides}
-                className="hidden"
-              />
-            </label>
-
-            <button
-              onClick={() => iniciarCamara(camaraTrasera)}
-              className="flex w-full items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-left text-sm font-medium hover:border-emerald-500"
-            >
-              <Camera className="h-5 w-5 text-rose-400" />
-              <div>
-                <p>{t.srcCam}</p>
-                <p className="text-[11px] text-zinc-400">{t.srcCamDesc}</p>
-              </div>
-            </button>
-
-            {fuente === "camara" && (
-              <button
-                onClick={() => iniciarCamara(!camaraTrasera)}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                {camaraTrasera ? t.switchCamFront : t.switchCamBack}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Panel derecho: Vista previa en vivo */}
-        <div className="lg:col-span-8">
-          <div className="relative overflow-hidden rounded-2xl border border-zinc-800 bg-black">
-            <video
-              ref={videoPreviewRef}
-              autoPlay
-              muted
-              playsInline
-              className="w-full max-h-[75vh] object-contain"
-            />
-            {!fuente && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/90 p-6 text-center">
-                <Radio className="h-10 w-10 text-emerald-400" />
-                <h3 className="mt-3 text-lg font-bold text-white">
-                  {t.howToStart}
-                </h3>
-                <ol className="mt-4 max-w-md space-y-2 text-left text-xs text-zinc-300 sm:text-sm">
-                  <li>{t.step1}</li>
-                  <li>{t.step2}</li>
-                  <li>{t.step3}</li>
-                </ol>
-              </div>
-            )}
-          </div>
-
-          {fuente === "slides" && slides.length > 0 && (
-            <div className="mt-4 flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3">
-              <button
-                onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
-                disabled={slideIdx === 0}
-                className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
-              >
-                <ChevronLeft className="h-4 w-4" /> Anterior
-              </button>
-              <span className="text-xs font-medium text-zinc-300">
-                Diapositiva {slideIdx + 1} de {slides.length}
-              </span>
-              <button
-                onClick={() =>
-                  setSlideIdx((i) => Math.min(slides.length - 1, i + 1))
-                }
-                disabled={slideIdx === slides.length - 1}
-                className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
-              >
-                Siguiente <ChevronRight className="h-4 w-4" />
-              </button>
+          {!fuente && (
+            <div className="flex min-h-[210px] flex-col items-center justify-center bg-zinc-950/95 p-5 text-center">
+              <Radio className="h-8 w-8 text-emerald-400" />
+              <h3 className="mt-2 text-sm font-bold text-white sm:text-base">
+                {t.howToStart}
+              </h3>
+              <ol className="mt-2 max-w-md space-y-1 text-left text-[11px] text-zinc-400 sm:text-xs">
+                <li>{t.step1}</li>
+                <li>{t.step2}</li>
+                <li>{t.step3}</li>
+              </ol>
             </div>
           )}
 
-          {/* Elementos ocultos para captura */}
-          <video ref={videoArchivoRef} controls className="mt-4 w-full rounded-xl" hidden={fuente !== "video"} />
-          <canvas ref={canvasRef} width={1280} height={720} className="hidden" />
+          {fuente === "nativo" && (
+            <div className="flex min-h-[190px] flex-col items-center justify-center bg-zinc-950 p-5 text-center">
+              <span className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-400">
+                ● EN VIVO EN SEGUNDO PLANO · Sala {salaId}
+              </span>
+              <p className="mt-2 max-w-sm text-xs text-zinc-400">
+                Ya puedes cambiar a otra aplicación o juego (como Free Fire); los
+                espectadores están viendo tu pantalla.
+              </p>
+            </div>
+          )}
+
+          {/* Barra inferior dentro de la vista previa (Audio + Detener) */}
+          {fuente && (
+            <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-950/90 px-3 py-2 text-[11px]">
+              <span
+                className={
+                  tieneAudioOrigen || micActivo || fuente === "nativo"
+                    ? "font-semibold text-emerald-400"
+                    : "font-semibold text-amber-300"
+                }
+              >
+                {fuente === "nativo"
+                  ? "Captura nativa Android activa"
+                  : micActivo
+                  ? "Micrófono ON"
+                  : tieneAudioOrigen
+                  ? "Audio del origen ACTIVO"
+                  : "Sin audio (marca 'Compartir audio' en Chrome/Edge)"}
+              </span>
+
+              <button
+                onClick={detenerTransmision}
+                className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-rose-500"
+              >
+                <Square className="h-3 w-3 fill-white" />
+                Detener
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Controles de Diapositivas si están activas */}
+      {fuente === "slides" && slides.length > 0 && (
+        <div className="mb-5 flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5">
+          <button
+            onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
+            disabled={slideIdx === 0}
+            className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+          >
+            <ChevronLeft className="h-4 w-4" /> {t.prevSlide}
+          </button>
+          <span className="text-xs font-medium text-zinc-300">
+            {slideIdx + 1} / {slides.length}
+          </span>
+          <button
+            onClick={() =>
+              setSlideIdx((i) => Math.min(slides.length - 1, i + 1))
+            }
+            disabled={slideIdx === slides.length - 1}
+            className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+          >
+            {t.nextSlide} <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* PESTAÑAS ORDENADAS: Fuente vs Invitar/QR */}
+      <div className="mb-4 flex gap-2 rounded-2xl border border-zinc-800 bg-zinc-900 p-1.5">
+        <button
+          onClick={() => setTabActiva("fuente")}
+          className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
+            tabActiva === "fuente"
+              ? "bg-emerald-500 text-zinc-950"
+              : "text-zinc-300 hover:bg-zinc-800"
+          }`}
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+          {t.whatToStream}
+        </button>
+        <button
+          onClick={() => setTabActiva("invitar")}
+          className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
+            tabActiva === "invitar"
+              ? "bg-sky-500 text-zinc-950"
+              : "text-zinc-300 hover:bg-zinc-800"
+          }`}
+        >
+          <QrCode className="h-4 w-4" />
+          {t.roomCode}: {salaId}
+        </button>
+      </div>
+
+      {/* Contenido de Pestaña 1: Fuentes */}
+      {tabActiva === "fuente" && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <button
+            onClick={iniciarPantalla}
+            className="flex items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4 text-left text-sm font-medium hover:border-emerald-500"
+          >
+            <MonitorUp className="h-5 w-5 shrink-0 text-emerald-400" />
+            <div>
+              <p className="font-semibold">{t.srcScreen}</p>
+              <p className="text-[11px] text-zinc-400">{t.srcScreenDesc}</p>
+            </div>
+          </button>
+
+          <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4 text-left text-sm font-medium hover:border-emerald-500">
+            <Film className="h-5 w-5 shrink-0 text-amber-400" />
+            <div>
+              <p className="font-semibold">{t.srcVideo}</p>
+              <p className="text-[11px] text-zinc-400">{t.srcVideoDesc}</p>
+            </div>
+            <input
+              type="file"
+              accept="video/*"
+              onChange={handleVideoLocal}
+              className="hidden"
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4 text-left text-sm font-medium hover:border-emerald-500">
+            <ImageIcon className="h-5 w-5 shrink-0 text-sky-400" />
+            <div>
+              <p className="font-semibold">{t.srcSlides}</p>
+              <p className="text-[11px] text-zinc-400">{t.srcSlidesDesc}</p>
+            </div>
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handleSlides}
+              className="hidden"
+            />
+          </label>
+
+          <button
+            onClick={() => iniciarCamara(camaraTrasera)}
+            className="flex items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4 text-left text-sm font-medium hover:border-emerald-500"
+          >
+            <Camera className="h-5 w-5 shrink-0 text-rose-400" />
+            <div>
+              <p className="font-semibold">{t.srcCam}</p>
+              <p className="text-[11px] text-zinc-400">{t.srcCamDesc}</p>
+            </div>
+          </button>
+
+          {fuente === "camara" && (
+            <button
+              onClick={() => iniciarCamara(!camaraTrasera)}
+              className="sm:col-span-2 flex items-center justify-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 py-2.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {camaraTrasera ? t.switchCamFront : t.switchCamBack}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Contenido de Pestaña 2: Código, QR y Botón Compartir con ícono Share2 */}
+      {tabActiva === "invitar" && (
+        <div className="mx-auto max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 text-center">
+          <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            {t.roomCode}
+          </p>
+          <p className="mt-1 font-mono text-3xl font-bold tracking-widest text-emerald-400">
+            {salaId}
+          </p>
+          {joinUrl && (
+            <div className="mx-auto mt-4 inline-block rounded-xl bg-white p-3">
+              <QRCodeSVG value={joinUrl} size={160} />
+            </div>
+          )}
+
+          <div className="mt-5 flex gap-2">
+            <button
+              onClick={copiarEnlace}
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-zinc-700 py-2.5 text-xs font-semibold hover:bg-zinc-800"
+            >
+              {copiado ? (
+                <>
+                  <Check className="h-4 w-4 text-emerald-400" /> {t.copied}
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" /> {t.copyLink}
+                </>
+              )}
+            </button>
+
+            <button
+              onClick={compartirEnlace}
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-sky-500 py-2.5 text-xs font-bold text-zinc-950 hover:bg-sky-400"
+            >
+              <Share2 className="h-4 w-4" />
+              Compartir
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Elementos ocultos para captura de archivo/slides */}
+      <video
+        ref={videoArchivoRef}
+        controls
+        className="mt-4 w-full rounded-xl"
+        hidden={fuente !== "video"}
+      />
+      <canvas ref={canvasRef} width={1280} height={720} className="hidden" />
     </div>
   );
 }

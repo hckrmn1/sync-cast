@@ -36,6 +36,7 @@ import org.webrtc.SurfaceTextureHelper;
 import org.webrtc.VideoCapturer;
 import org.webrtc.VideoSource;
 import org.webrtc.VideoTrack;
+import org.webrtc.audio.JavaAudioDeviceModule;
 
 import java.util.Collections;
 import java.util.List;
@@ -68,7 +69,6 @@ public class ScreenCastService extends Service {
     private WebSocket webSocket;
     private String peerId;
     private final Map<String, PeerConnection> peers = new ConcurrentHashMap<>();
-    private final Map<String, String> peerConnIds = new ConcurrentHashMap<>();
     private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -101,7 +101,8 @@ public class ScreenCastService extends Service {
         peerId = "synccast-" + roomCode;
         mostrarNotificacion(roomCode);
         iniciarWebRTC(resultCode, resultData);
-        conectarPeerJS();
+        // Pequeña espera para asegurar que el Peer del WebView se haya liberado
+        heartbeatHandler.postDelayed(this::conectarPeerJS, 600);
 
         return START_NOT_STICKY;
     }
@@ -117,7 +118,7 @@ public class ScreenCastService extends Service {
                 : new Notification.Builder(this);
 
         Notification notif = b
-                .setContentTitle("SyCast transmitiendo pantalla en vivo")
+                .setContentTitle("SyCast transmitiendo en vivo")
                 .setContentText("Sala: " + roomCode + " · sycast.vercel.app/" + roomCode)
                 .setSmallIcon(android.R.drawable.presence_video_online)
                 .setContentIntent(pi)
@@ -137,10 +138,14 @@ public class ScreenCastService extends Service {
         );
 
         eglBase = EglBase.create();
+        JavaAudioDeviceModule adm = JavaAudioDeviceModule.builder(this).createAudioDeviceModule();
+
         factory = PeerConnectionFactory.builder()
+                .setAudioDeviceModule(adm)
                 .setVideoEncoderFactory(new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true))
                 .setVideoDecoderFactory(new DefaultVideoDecoderFactory(eglBase.getEglBaseContext()))
                 .createPeerConnectionFactory();
+        adm.release();
 
         capturer = new ScreenCapturerAndroid(resultData, new MediaProjection.Callback() {
             @Override
@@ -197,9 +202,7 @@ public class ScreenCastService extends Service {
             JSONObject payload = msg.optJSONObject("payload");
 
             if ("OFFER".equals(type) && src != null && !src.isEmpty()) {
-                String pType = payload != null ? payload.optString("type") : "";
-                if ("data".equals(pType) || !peers.containsKey(src)) {
-                    // Un espectador se conectó a la sala -> llamarlo con nuestro stream de pantalla
+                if (!peers.containsKey(src)) {
                     llamarEspectador(src);
                 }
             } else if ("ANSWER".equals(type) && payload != null) {
@@ -233,11 +236,27 @@ public class ScreenCastService extends Service {
         );
         PeerConnection.RTCConfiguration cfg = new PeerConnection.RTCConfiguration(ice);
         String connId = "mc_" + UUID.randomUUID().toString().substring(0, 8);
-        peerConnIds.put(viewerId, connId);
+
+        final RtpSender[] videoSenderHolder = new RtpSender[1];
 
         PeerConnection pc = factory.createPeerConnection(cfg, new PeerConnection.Observer() {
             @Override public void onSignalingChange(PeerConnection.SignalingState s) {}
-            @Override public void onIceConnectionChange(PeerConnection.IceConnectionState s) {}
+            @Override
+            public void onIceConnectionChange(PeerConnection.IceConnectionState s) {
+                if (s == PeerConnection.IceConnectionState.CONNECTED && videoSenderHolder[0] != null) {
+                    try {
+                        RtpParameters params = videoSenderHolder[0].getParameters();
+                        if (params.encodings != null && !params.encodings.isEmpty()) {
+                            params.encodings.get(0).maxBitrateBps = 2_500_000;
+                            params.encodings.get(0).minBitrateBps = 600_000;
+                            params.encodings.get(0).maxFramerate = 30;
+                            params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE;
+                            videoSenderHolder[0].setParameters(params);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
             @Override public void onIceConnectionReceivingChange(boolean b) {}
             @Override public void onIceGatheringChange(PeerConnection.IceGatheringState s) {}
             @Override public void onIceCandidatesRemoved(IceCandidate[] iceCandidates) {}
@@ -275,19 +294,11 @@ public class ScreenCastService extends Service {
 
         List<String> streamIds = Collections.singletonList("sycast_stream");
         if (videoTrack != null) {
-            RtpSender videoSender = pc.addTrack(videoTrack, streamIds);
-            if (videoSender != null) {
-                RtpParameters params = videoSender.getParameters();
-                if (params.encodings != null && !params.encodings.isEmpty()) {
-                    params.encodings.get(0).maxBitrateBps = 2_500_000;
-                    params.encodings.get(0).minBitrateBps = 600_000;
-                    params.encodings.get(0).maxFramerate = 30;
-                }
-                params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE;
-                videoSender.setParameters(params);
-            }
+            videoSenderHolder[0] = pc.addTrack(videoTrack, streamIds);
         }
-        if (audioTrack != null) pc.addTrack(audioTrack, streamIds);
+        if (audioTrack != null) {
+            pc.addTrack(audioTrack, streamIds);
+        }
 
         pc.createOffer(new SimpleSdpObserver() {
             @Override
