@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "SyncCast — Transmisión en Vivo Multi-Dispositivo",
-    short_name: "SyncCast",
+    name: "SyCast — Transmisión en Vivo Multi-Dispositivo",
+    short_name: "SyCast",
     description:
       "Transmite pantalla, películas locales, diapositivas y micrófono en tiempo real a múltiples dispositivos mediante código QR.",
     start_url: "/",

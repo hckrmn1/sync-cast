@@ -35,7 +35,7 @@ export default function Home() {
           WebRTC en Tiempo Real · Sin Cables
         </span>
         <h1 className="mt-4 text-4xl font-extrabold tracking-tight sm:text-5xl">
-          SyncCast
+          SyCast
         </h1>
         <p className="mx-auto mt-3 max-w-xl text-sm text-zinc-400 sm:text-base">
           Transmite la pantalla de tu celular o PC, películas locales con su

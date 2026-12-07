@@ -5,7 +5,7 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "SyncCast | Transmite Pantalla, Películas y Diapositivas en Vivo",
+  title: "SyCast | Transmite Pantalla, Películas y Diapositivas en Vivo",
   description:
     "Crea una sala con código QR y transmite tu pantalla, videos locales, diapositivas y micrófono a múltiples dispositivos en tiempo real.",
 };

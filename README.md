@@ -1,4 +1,4 @@
-# SyncCast — Transmisión Sincronizada Multi-Dispositivo
+# SyCast — Transmisión Sincronizada Multi-Dispositivo
 
 > **Convierte cualquier grupo de celulares, tablets, laptops o televisores en una sala de proyección sincronizada en segundos, sin cables y directo desde el navegador.**
 
@@ -11,7 +11,7 @@
 
 En aulas universitarias, reuniones de trabajo, presentaciones comerciales o noches de cine en grupo, compartir una pantalla o película suele requerir cables HDMI, proyectores costosos, cuentas en plataformas externas o subir archivos pesados a la nube.
 
-**SyncCast** elimina esa fricción: el emisor genera un **código QR**, los asistentes lo escanean con su teléfono y en segundos todos ven y escuchan exactamente lo mismo en tiempo real.
+**SyCast** elimina esa fricción: el emisor genera un **código QR**, los asistentes lo escanean con su teléfono y en segundos todos ven y escuchan exactamente lo mismo en tiempo real.
 
 ---
 
