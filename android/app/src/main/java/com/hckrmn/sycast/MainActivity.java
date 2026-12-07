@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
@@ -91,7 +92,17 @@ public class MainActivity extends Activity {
         });
 
         solicitarPermisos();
+        iniciarServicioSegundoPlano();
         webView.loadUrl(APP_URL);
+    }
+
+    private void iniciarServicioSegundoPlano() {
+        Intent svc = new Intent(this, CastKeepAliveService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(svc);
+        } else {
+            startService(svc);
+        }
     }
 
     private void solicitarPermisos() {
@@ -119,6 +130,21 @@ public class MainActivity extends Activity {
         } else {
             super.onActivityResult(requestCode, resultCode, data);
         }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // No pausar webView para mantener audio/conexión activa al cambiar de app
+        if (webView != null) {
+            webView.resumeTimers();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopService(new Intent(this, CastKeepAliveService.class));
+        super.onDestroy();
     }
 
     @Override
