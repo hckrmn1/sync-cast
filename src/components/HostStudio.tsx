@@ -248,6 +248,23 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
 
   // 1. Compartir Pantalla / App
   const iniciarPantalla = async () => {
+    const bridge = (
+      window as unknown as {
+        SyCastAndroid?: { iniciarCapturaNativa?: () => void };
+      }
+    ).SyCastAndroid;
+    if (bridge?.iniciarCapturaNativa) {
+      bridge.iniciarCapturaNativa();
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      alert(
+        "Tu navegador no soporta compartir pantalla. Usa Chrome/Edge en PC o el botón verde superior en la APK Android."
+      );
+      return;
+    }
+
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
@@ -256,7 +273,18 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
       setFuente("pantalla");
       actualizarStreamSalida(stream);
     } catch {
-      alert("No se pudo iniciar la captura de pantalla.");
+      // Reintentar solo video si el navegador/sistema bloquea audio de pantalla
+      try {
+        const streamSoloVideo = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: false,
+        });
+        setFuente("pantalla");
+        actualizarStreamSalida(streamSoloVideo);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Permiso denegado o cancelado";
+        alert(`No se pudo iniciar la captura de pantalla (${msg}).`);
+      }
     }
   };
 
