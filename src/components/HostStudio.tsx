@@ -452,19 +452,23 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
     <div className="mx-auto max-w-6xl px-4 py-4 sm:py-6">
       {/* Cabecera compacta */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div>
+        <div className="flex items-center gap-3">
           <button
             onClick={onVolver}
-            className="text-xs font-medium text-zinc-400 hover:text-white"
+            className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 hover:border-emerald-500"
+            title={t.backHome}
           >
-            {t.backHome}
+            <img src="/icon.svg" alt="SyCast" className="h-6 w-6 rounded-md" />
+            <span className="text-xs font-bold text-white">SyCast</span>
           </button>
-          <h1 className="flex items-center gap-2 text-lg font-bold sm:text-xl">
-            <Radio className="h-4 w-4 text-emerald-400" />
-            {t.studioTitle} ·{" "}
-            <span className="font-mono text-emerald-400">{salaId}</span>
-          </h1>
-          <p className="text-[11px] text-zinc-400">{estadoPeer}</p>
+          <div>
+            <h1 className="flex items-center gap-2 text-lg font-bold sm:text-xl">
+              <Radio className="h-4 w-4 text-emerald-400" />
+              {t.studioTitle} ·{" "}
+              <span className="font-mono text-emerald-400">{salaId}</span>
+            </h1>
+            <p className="text-[11px] text-zinc-400">{estadoPeer}</p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

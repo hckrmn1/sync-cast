@@ -28,6 +28,7 @@ export default function ViewerScreen({
   const [silenciado, setSilenciado] = useState(false);
   const [necesitaToque, setNecesitaToque] = useState(false);
   const [enVivo, setEnVivo] = useState(false);
+  const [emisorDesconectado, setEmisorDesconectado] = useState(false);
   const [calidad, setCalidad] = useState<"baja" | "media" | "alta">("media");
   const enVivoRef = useRef(false);
   const hostConnRef = useRef<{ send: (d: unknown) => void } | null>(null);
@@ -122,7 +123,10 @@ export default function ViewerScreen({
           }
         });
         conn.on("close", () => {
-          if (!enVivoRef.current && mounted) {
+          if (enVivoRef.current && mounted) {
+            setEmisorDesconectado(true);
+            setEstado("El emisor se ha desconectado");
+          } else if (!enVivoRef.current && mounted) {
             if (reconnectTimer) clearTimeout(reconnectTimer);
             reconnectTimer = setTimeout(() => conectarAlHost(), 1500);
           }
@@ -150,6 +154,18 @@ export default function ViewerScreen({
 
       peer.on("call", (call) => {
         call.answer();
+        setEmisorDesconectado(false);
+
+        call.peerConnection?.addEventListener("iceconnectionstatechange", () => {
+          const st = call.peerConnection?.iceConnectionState;
+          if (
+            enVivoRef.current &&
+            (st === "disconnected" || st === "failed" || st === "closed")
+          ) {
+            setEmisorDesconectado(true);
+            setEstado("El emisor se ha desconectado");
+          }
+        });
 
         // Escuchar canal de audio interno del juego (desde APK Android 10+)
         call.peerConnection?.addEventListener("datachannel", (ev) => {
@@ -399,18 +415,22 @@ export default function ViewerScreen({
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex items-center gap-3">
           <button
             onClick={onVolver}
-            className="text-xs font-medium text-zinc-400 hover:text-white"
+            className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 hover:border-emerald-500"
+            title={t.leaveRoom}
           >
-            {t.leaveRoom}
+            <img src="/icon.svg" alt="SyCast" className="h-6 w-6 rounded-md" />
+            <span className="text-xs font-bold text-white">SyCast</span>
           </button>
-          <h2 className="mt-1 flex items-center gap-2 text-lg font-bold">
-            <Wifi className="h-4 w-4 text-emerald-400" />
-            {t.room} {salaId}
-          </h2>
-          <p className="text-xs text-zinc-400">{estado}</p>
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold">
+              <Wifi className="h-4 w-4 text-emerald-400" />
+              {t.room} {salaId}
+            </h2>
+            <p className="text-xs text-zinc-400">{estado}</p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -618,6 +638,27 @@ export default function ViewerScreen({
             <p className="mt-1 max-w-xs text-xs text-zinc-400">
               {t.waitingDesc}
             </p>
+          </div>
+        )}
+
+        {emisorDesconectado && (
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-zinc-950/90 p-6 text-center">
+            <Wifi className="h-9 w-9 text-rose-400" />
+            <p className="mt-3 text-base font-bold text-white">
+              El emisor se ha desconectado
+            </p>
+            <p className="mt-1 max-w-xs text-xs text-zinc-400">
+              La transmisión ha finalizado o se perdió la conexión con el emisor.
+            </p>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onVolver();
+              }}
+              className="mt-5 rounded-full bg-rose-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-rose-500"
+            >
+              Salir de la sala
+            </button>
           </div>
         )}
 

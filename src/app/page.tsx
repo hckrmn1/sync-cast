@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Radio, Tv, ArrowRight, Heart, X, QrCode, ShieldCheck } from "lucide-react";
+import { Radio, Tv, ArrowRight, Heart, X, QrCode, ShieldCheck, Download } from "lucide-react";
 import HostStudio from "@/components/HostStudio";
 import ViewerScreen from "@/components/ViewerScreen";
 import LanguageSelector, { useSyCastLang } from "@/components/LanguageSelector";
@@ -36,7 +36,13 @@ export default function Home() {
 
   return (
     <main className="relative flex min-h-screen flex-col items-center justify-center px-4 pt-16 pb-12">
-      <div className="mb-4 flex justify-center sm:absolute sm:top-6 sm:left-6 sm:mb-0">
+      <div className="absolute top-4 left-4 flex items-center gap-2 sm:top-6 sm:left-6">
+        <a href="/" className="flex items-center gap-2">
+          <img src="/icon.svg" alt="SyCast" className="h-7 w-7 rounded-lg" />
+          <span className="text-sm font-bold tracking-tight text-white">SyCast</span>
+        </a>
+      </div>
+      <div className="mb-4 flex justify-center sm:absolute sm:top-6 sm:right-6 sm:mb-0">
         <LanguageSelector lang={lang} onChange={changeLang} />
       </div>
 
@@ -110,7 +116,15 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <a
+            href="/SyCast-v1.1.apk"
+            download="SyCast-v1.1.apk"
+            className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2.5 text-xs font-bold text-zinc-950 shadow-lg transition hover:bg-emerald-400"
+          >
+            <Download className="h-4 w-4" />
+            Descargar para Android / TV Box (APK)
+          </a>
           <button
             onClick={() => setMostrarApoyo(true)}
             className="inline-flex items-center gap-2 rounded-full border border-rose-500/35 bg-rose-500/10 px-5 py-2.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
