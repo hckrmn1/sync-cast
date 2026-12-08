@@ -28,6 +28,9 @@ export default function ViewerScreen({
   const [silenciado, setSilenciado] = useState(false);
   const [necesitaToque, setNecesitaToque] = useState(false);
   const [enVivo, setEnVivo] = useState(false);
+  const [calidad, setCalidad] = useState<"baja" | "media" | "alta">("media");
+  const enVivoRef = useRef(false);
+  const hostConnRef = useRef<{ send: (d: unknown) => void } | null>(null);
 
   // Controles de pantalla expandida / giro / ajuste / zoom y pan
   const [expandido, setExpandido] = useState(false);
@@ -84,21 +87,30 @@ export default function ViewerScreen({
 
   useEffect(() => {
     let mounted = true;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryInterval: ReturnType<typeof setInterval> | null = null;
+
     import("peerjs").then(({ default: PeerClass }) => {
       if (!mounted) return;
       const peer = new PeerClass();
 
-      peer.on("open", () => {
-        const targetId = salaId.startsWith("SYNC-")
-          ? salaId
-          : `synccast-${salaId}`;
+      const targetId = salaId.startsWith("SYNC-")
+        ? salaId
+        : `synccast-${salaId}`;
+
+      const conectarAlHost = () => {
+        if (!mounted || peer.destroyed) return;
         const conn = peer.connect(targetId);
+        hostConnRef.current = conn;
         conn.on("open", () => {
           setEstado("Conectado · Esperando transmisión del emisor...");
         });
         conn.on("data", (data: unknown) => {
           const msg = data as { type?: string; parentId?: string };
-          if (
+          if (msg?.type === "reconnect") {
+            if (reconnectTimer) clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(() => conectarAlHost(), 1200);
+          } else if (
             msg?.type === "relay" &&
             typeof msg.parentId === "string" &&
             /^[a-zA-Z0-9_-]{4,64}$/.test(msg.parentId)
@@ -109,6 +121,21 @@ export default function ViewerScreen({
             peer.connect(msg.parentId);
           }
         });
+        conn.on("close", () => {
+          if (!enVivoRef.current && mounted) {
+            if (reconnectTimer) clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(() => conectarAlHost(), 1500);
+          }
+        });
+      };
+
+      peer.on("open", () => {
+        conectarAlHost();
+        retryInterval = setInterval(() => {
+          if (!enVivoRef.current && mounted) {
+            conectarAlHost();
+          }
+        }, 3500);
       });
 
       peer.on("connection", (childConn) => {
@@ -170,6 +197,7 @@ export default function ViewerScreen({
 
         call.on("stream", (remoteStream) => {
           streamRef.current = remoteStream;
+          enVivoRef.current = true;
           setEstado("En vivo");
           setEnVivo(true);
           if (videoRef.current) {
@@ -190,6 +218,8 @@ export default function ViewerScreen({
       });
 
       return () => {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        if (retryInterval) clearInterval(retryInterval);
         peer.destroy();
       };
     });
@@ -385,6 +415,24 @@ export default function ViewerScreen({
 
         <div className="flex flex-wrap items-center gap-2">
           <LanguageSelector lang={lang} onChange={changeLang} />
+          <select
+            value={calidad}
+            onChange={(e) => {
+              const lvl = e.target.value as "baja" | "media" | "alta";
+              setCalidad(lvl);
+              try {
+                hostConnRef.current?.send({ type: "quality", level: lvl });
+              } catch {
+                // Ignorar
+              }
+            }}
+            className="rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 outline-none"
+            title="Calidad de video"
+          >
+            <option value="baja">480p (Fluida)</option>
+            <option value="media">720p (HD)</option>
+            <option value="alta">1080p (Máxima)</option>
+          </select>
           <button
             onClick={() => setSilenciado(!silenciado)}
             className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold hover:bg-zinc-800"

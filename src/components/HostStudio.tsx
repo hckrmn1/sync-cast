@@ -25,9 +25,14 @@ import type Peer from "peerjs";
 import LanguageSelector, { useSyCastLang } from "@/components/LanguageSelector";
 
 type FuenteTipo = "pantalla" | "video" | "slides" | "camara" | "nativo";
+type CalidadTipo = "baja" | "media" | "alta";
 
 const MAX_HIJOS_POR_NODO = 3;
-const MAX_BITRATE_BPS = 1_200_000;
+const CALIDADES: Record<CalidadTipo, { bitrate: number; scale: number; label: string }> = {
+  baja: { bitrate: 600_000, scale: 2, label: "Fluida (480p)" },
+  media: { bitrate: 1_500_000, scale: 1.25, label: "HD (720p)" },
+  alta: { bitrate: 3_500_000, scale: 1, label: "Máxima (1080p)" },
+};
 
 interface NodoArbol {
   id: string;
@@ -58,6 +63,7 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
   const [micActivo, setMicActivo] = useState(false);
   const [tieneAudioOrigen, setTieneAudioOrigen] = useState<boolean | null>(null);
   const [camaraTrasera, setCamaraTrasera] = useState(true);
+  const [calidad, setCalidad] = useState<CalidadTipo>("media");
   const [copiado, setCopiado] = useState(false);
   const [tabActiva, setTabActiva] = useState<"fuente" | "invitar">("fuente");
 
@@ -68,6 +74,9 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
   const streamSalidaRef = useRef<MediaStream | null>(null);
   const arbolRef = useRef<NodoArbol[]>([]);
   const directosRef = useRef<string[]>([]);
+  const connsRef = useRef<Record<string, { send: (data: unknown) => void }>>({});
+  const callsRef = useRef<Record<string, ReturnType<Peer["call"]>>>({});
+  const calidadRef = useRef<CalidadTipo>("media");
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
   const videoArchivoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -99,6 +108,7 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
       peer.on("connection", (conn) => {
         conn.on("open", () => {
           const viewerId = conn.peer;
+          connsRef.current[viewerId] = conn;
           setEspectadores((prev) =>
             prev.includes(viewerId) ? prev : [...prev, viewerId]
           );
@@ -114,7 +124,8 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
             }
             if (streamSalidaRef.current) {
               const call = peer.call(viewerId, streamSalidaRef.current);
-              limitarBitrate(call);
+              callsRef.current[viewerId] = call;
+              aplicarCalidadEnCall(call, calidadRef.current);
             }
           } else {
             padre.hijos.push(viewerId);
@@ -125,8 +136,17 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
             arbolRef.current.push({ id: viewerId, hijos: [] });
           }
         });
+        conn.on("data", (data: unknown) => {
+          const msg = data as { type?: string; level?: CalidadTipo };
+          if (msg?.type === "quality" && msg.level && CALIDADES[msg.level]) {
+            const call = callsRef.current[conn.peer];
+            if (call) aplicarCalidadEnCall(call, msg.level);
+          }
+        });
         conn.on("close", () => {
           const viewerId = conn.peer;
+          delete connsRef.current[viewerId];
+          delete callsRef.current[viewerId];
           setEspectadores((prev) => prev.filter((id) => id !== viewerId));
           directosRef.current = directosRef.current.filter(
             (id) => id !== viewerId
@@ -154,9 +174,18 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
     const cleanup = iniciarPeerWeb();
 
     const onNativeStarted = () => {
-      // Ceder el ID de sala al servicio nativo ScreenCastService
-      peerRef.current?.destroy();
-      peerRef.current = null;
+      // Avisar a los espectadores ya conectados que se reconecten al servicio nativo
+      Object.values(connsRef.current).forEach((c) => {
+        try {
+          c.send({ type: "reconnect" });
+        } catch {
+          // Ignorar
+        }
+      });
+      setTimeout(() => {
+        peerRef.current?.destroy();
+        peerRef.current = null;
+      }, 250);
       setFuente("nativo");
       setEstadoPeer("Transmitiendo pantalla nativa en 2do plano");
     };
@@ -172,24 +201,40 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peerIdHost]);
 
-  const limitarBitrate = (call: ReturnType<Peer["call"]>) => {
+  const aplicarCalidadEnCall = (
+    call: ReturnType<Peer["call"]>,
+    nivel: CalidadTipo
+  ) => {
     const pc = call?.peerConnection;
     if (!pc) return;
-    pc.addEventListener("connectionstatechange", () => {
-      if (pc.connectionState === "connected") {
-        pc.getSenders().forEach((sender) => {
-          if (sender.track?.kind === "video") {
-            const params = sender.getParameters();
-            if (!params.encodings || params.encodings.length === 0) {
-              params.encodings = [{}];
-            }
-            params.encodings[0].maxBitrate = MAX_BITRATE_BPS;
-            params.degradationPreference = "maintain-framerate";
-            sender.setParameters(params).catch(() => {});
+    const cfg = CALIDADES[nivel];
+    const aplicar = () => {
+      pc.getSenders().forEach((sender) => {
+        if (sender.track?.kind === "video") {
+          const params = sender.getParameters();
+          if (!params.encodings || params.encodings.length === 0) {
+            params.encodings = [{}];
           }
-        });
-      }
-    });
+          params.encodings[0].maxBitrate = cfg.bitrate;
+          params.encodings[0].scaleResolutionDownBy = cfg.scale;
+          params.degradationPreference = "maintain-framerate";
+          sender.setParameters(params).catch(() => {});
+        }
+      });
+    };
+    if (pc.connectionState === "connected") {
+      aplicar();
+    } else {
+      pc.addEventListener("connectionstatechange", () => {
+        if (pc.connectionState === "connected") aplicar();
+      });
+    }
+  };
+
+  const cambiarCalidadHost = (nuevo: CalidadTipo) => {
+    setCalidad(nuevo);
+    calidadRef.current = nuevo;
+    Object.values(callsRef.current).forEach((c) => aplicarCalidadEnCall(c, nuevo));
   };
 
   const actualizarStreamSalida = (baseStream: MediaStream) => {
@@ -229,7 +274,10 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
     if (peerRef.current) {
       directosRef.current.forEach((viewerId) => {
         const call = peerRef.current?.call(viewerId, combinado);
-        if (call) limitarBitrate(call);
+        if (call) {
+          callsRef.current[viewerId] = call;
+          aplicarCalidadEnCall(call, calidadRef.current);
+        }
       });
     }
   };
@@ -421,6 +469,16 @@ export default function HostStudio({ onVolver }: { onVolver: () => void }) {
 
         <div className="flex flex-wrap items-center gap-2">
           <LanguageSelector lang={lang} onChange={changeLang} />
+          <select
+            value={calidad}
+            onChange={(e) => cambiarCalidadHost(e.target.value as CalidadTipo)}
+            className="rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 outline-none"
+            title="Calidad de envío"
+          >
+            <option value="baja">Calidad: Fluida (480p)</option>
+            <option value="media">Calidad: HD (720p)</option>
+            <option value="alta">Calidad: Máxima (1080p)</option>
+          </select>
           <div className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-semibold">
             <Users className="h-3.5 w-3.5 text-emerald-400" />
             {espectadores.length}
